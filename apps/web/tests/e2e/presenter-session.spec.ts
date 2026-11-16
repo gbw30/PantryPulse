@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { example } from "./v1-mocks";
+import { hideNextDevOverlay } from "./dev-overlay";
+
+test.beforeEach(({ page }) => hideNextDevOverlay(page));
 
 // Shared presenter sign-in: the header's menu row, or the navigation drawer below 768 px (PP-56 foundation, W5A-02). The API is mocked; FastAPI owns
 // authentication, so the shell only probes one presenter-only read when a pp_csrf cookie exists.
