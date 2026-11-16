@@ -65,6 +65,8 @@ const overlaps = (a: { x: number; y: number; width: number; height: number }, b:
 test("@V1-A20 no route is drawn until a site is picked; then only its enabled routes, each with a distance and days label", async ({ page }) => {
   const { map, calls } = await open(page);
   await expect(lines(map)).toHaveCount(0);
+  const routeReads = () => calls.filter((c) => c.path === `networks/${network.id}/routes`).length;
+  const firstReads = routeReads(); // dev StrictMode mounts twice, dropping the first answer
 
   await map.getByRole("button", { name: marker("P-20") }).click();
   await expect(lines(map)).toHaveCount(1);
@@ -89,7 +91,7 @@ test("@V1-A20 no route is drawn until a site is picked; then only its enabled ro
     const box = (await label.boundingBox())!;
     expect(markerBoxes.filter((m) => overlaps(box, m)), `label "${await label.textContent()}" covers no marker`).toEqual([]);
   }
-  expect(calls.filter((c) => c.path === `networks/${network.id}/routes`), "routes are fetched once per network").toHaveLength(1);
+  expect(routeReads(), "picking sites never re-reads the routes: one read per network").toBe(firstReads);
 });
 
 test("@V1-A20 Layers → All supply routes draws every enabled route, static", async ({ page }) => {

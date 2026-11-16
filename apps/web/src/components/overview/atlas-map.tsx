@@ -79,7 +79,8 @@ type Point = { x: number; y: number };
 type DrawnRoute = { key: string; route: MapRoute; from: Point; to: Point; mid: Point; strong: boolean; label: Point | null };
 
 /**
- * Places each route's label beside its line (either side, at the middle or a third of the way), skipping a spot that
+ * Places each route's label beside its line (either side, at the middle or a third of the way, then pushed out by up to a
+ * marker's size), skipping a spot that
  * would cover a marker, another label or the control block, or leave the view. A label that fits nowhere is left out;
  * the route list for screen readers still names it.
  */
@@ -92,9 +93,10 @@ function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], s
     const dx = r.to.x - r.from.x, dy = r.to.y - r.from.y, len = Math.hypot(dx, dy) || 1;
     const [nx, ny] = [-dy / len, dx / len]; // unit normal
     const off = (Math.abs(nx) * w) / 2 + (Math.abs(ny) * h) / 2 + ROUTE_LABEL_PX.gap; // clears the line by the box's extent
-    for (const along of [0.5, 0.35, 0.65]) {
+    // Nearest spot first; a short line between two markers needs its label pushed clear of them.
+    for (const push of [0, MARKER_PX / 2, MARKER_PX]) for (const along of [0.5, 0.35, 0.65]) {
       for (const side of [1, -1]) {
-        const x = r.from.x + dx * along + nx * off * side, y = r.from.y + dy * along + ny * off * side;
+        const x = r.from.x + dx * along + nx * (off + push) * side, y = r.from.y + dy * along + ny * (off + push) * side;
         const box = { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
         if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height || taken.some((b) => hits(box, b))) continue;
         taken.push(box);
