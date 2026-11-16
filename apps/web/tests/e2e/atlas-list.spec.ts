@@ -85,7 +85,7 @@ test("@V1-A13 a site without coordinates is in the list with Not on the map", as
   await expect(row).toContainText("Not on the map");
   await expect(sites.getByRole("button", { name: new RegExp(`^${name["P-21"]},`) })).not.toContainText("Not on the map");
   await row.click();
-  await expect(page.getByRole("region", { name: `Site inspector · ${name["P-12"]}` })).toBeVisible();
+  await expect(page.getByRole("region", { name: `Site panel · ${name["P-12"]}` })).toBeVisible();
 });
 
 test("@V1-A13 every location is reachable from the list", async ({ page }) => {
@@ -96,5 +96,5 @@ test("@V1-A13 every location is reachable from the list", async ({ page }) => {
   await expect(sites.getByRole("listitem").getByRole("button")).toHaveCount(locations.locations.length);
   await expect(sites.getByRole("list", { name: "Not ranked" }).getByRole("button")).toHaveAccessibleName(`${name["H-1"]}, Not ranked. Hub: no demand of its own`);
   await sites.getByRole("button", { name: new RegExp(`^${name["H-1"]},`) }).click();
-  await expect(page.getByRole("region", { name: `Site inspector · ${name["H-1"]}` })).toBeVisible();
+  await expect(page.getByRole("region", { name: `Site panel · ${name["H-1"]}` })).toBeVisible();
 });

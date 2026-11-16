@@ -63,6 +63,9 @@ test("@V1-A20 capture the v1 screens at three viewports, light and dark", async 
   const ranking = page.getByRole("region", { name: `Danger ranking · ${pantry}` });
   await capture(page, "atlas-ranking-pantry", ranking.getByRole("region", { name: "Sites" }));
   await ranking.getByRole("region", { name: "Sites" }).getByRole("listitem").first().getByRole("button").click();
+  const panel = page.getByRole("region", { name: /^Site panel · / });
+  await capture(page, "site-panel-pantry", panel);
+  await panel.getByRole("button", { name: "Site details" }).click();
   await capture(page, "site-inspector-pantry", page.getByRole("region", { name: /^Site inspector · / }));
 
   await page.goto("/data");

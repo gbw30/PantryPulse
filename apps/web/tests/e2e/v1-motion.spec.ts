@@ -36,8 +36,10 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await page.goto("/overview");
     const section = page.getByRole("region", { name: `Danger ranking · ${atlasNetwork.name}` });
     await section.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${P12.name},`) }).click();
+    // W5A-06: the row opens the site panel (it slides in); its Site details opens the inspector.
+    await page.getByRole("region", { name: `Site panel · ${P12.name}` }).getByRole("button", { name: "Site details" }).click();
     await expect(page.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
-    await section.getByRole("button", { name: "Table" }).click();
+    await section.getByRole("button", { name: "Table", exact: true }).click();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("region", { name: `Site inspector · ${P12.name}` })).toHaveCount(0);
   },

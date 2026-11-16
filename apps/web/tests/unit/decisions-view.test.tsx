@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { DecisionsView } from "@/components/decisions/decisions-view";
 import { PrintPlan } from "@/components/decisions/print-plan";
 import { periodText, planCovers } from "@/components/decisions/action-card";
+import { lastComparison } from "@/lib/last-comparison";
 import { networkApi } from "@/lib/network-api";
 import { ApiError } from "@/lib/planning-api";
 import { example, type Schemas } from "./contract-examples";
@@ -27,6 +28,15 @@ beforeEach(() => {
   window.localStorage.clear();
   vi.spyOn(networkApi, "comparison").mockResolvedValue(saved);
   vi.spyOn(networkApi, "get").mockResolvedValue(network);
+});
+
+/** Saved print selections: every stored key except the Overview's remembered comparison (W5A-06). */
+const selections = () => Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i)).filter((k) => k !== "pantrypulse.last-comparison").length;
+
+it("opening a comparison's actions remembers it for this network, for the Overview's See what to do (W5A-06)", async () => {
+  vi.spyOn(networkApi, "actions").mockResolvedValue(example("DecisionActions"));
+  render(<DecisionsView comparisonId={saved.id} method="CLASSICAL_GP" />);
+  await waitFor(() => expect(lastComparison(network.id)).toEqual({ comparisonId: saved.id, method: "CLASSICAL_GP" }));
 });
 
 /** `n` actions with real-shaped ids: "t-" plus 20 hex characters. */
@@ -121,11 +131,11 @@ it("a selection that cannot be saved (storage full) leaves none behind, so print
   render(<DecisionsView comparisonId={saved.id} method="CLASSICAL_GP" />);
   fireEvent.click((await screen.findAllByRole("checkbox"))[0]);
   fireEvent.click(screen.getByRole("link", { name: "Print page (1 action)" }));
-  expect(window.localStorage.length).toBe(1); // one action saved
+  expect(selections()).toBe(1); // one action saved
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
   fireEvent.click(screen.getByRole("link", { name: "Print page (700 actions)" }));
-  expect(window.localStorage.length).toBe(0);
+  expect(selections()).toBe(0);
   cleanup();
 
   render(<PrintPlan networkId={network.id} comparisonId={saved.id} method="CLASSICAL_GP" />);
@@ -142,7 +152,7 @@ it("only the latest selection is kept, and the print page uses it only for the s
   render(<DecisionsView comparisonId={saved.id} method="NO_TRANSFERS" />);
   fireEvent.click(await screen.findByRole("button", { name: "Select all" }));
   fireEvent.click(screen.getByRole("link", { name: "Print page (3 actions)" }));
-  expect(window.localStorage.length).toBe(1); // saving overwrites; storage never piles up
+  expect(selections()).toBe(1); // saving overwrites; storage never piles up
   cleanup();
 
   // CLASSICAL_GP's selection was replaced by NO_TRANSFERS's; another comparison has none either.
@@ -178,9 +188,9 @@ it("the selection is saved only when the print link is used, so another tab's se
   vi.spyOn(networkApi, "actions").mockResolvedValue(actions(3));
   render(<DecisionsView comparisonId={saved.id} method="CLASSICAL_GP" />);
   fireEvent.click(await screen.findByRole("button", { name: "Select all" }));
-  expect(window.localStorage.length).toBe(0);
+  expect(selections()).toBe(0);
   fireEvent.click(screen.getByRole("link", { name: "Print page (3 actions)" }));
-  expect(window.localStorage.length).toBe(1);
+  expect(selections()).toBe(1);
   cleanup();
 
   // The other tab: a second plan's Decisions, with actions selected but not printed.
@@ -198,10 +208,10 @@ it("a middle-click or the link's context menu (open in a new tab) saves the sele
   fireEvent.click(await screen.findByRole("button", { name: "Select all" }));
   const link = screen.getByRole("link", { name: "Print page (3 actions)" });
   fireEvent.mouseDown(link, { button: 1 });
-  expect(window.localStorage.length).toBe(1);
+  expect(selections()).toBe(1);
   window.localStorage.clear();
   fireEvent.mouseDown(link, { button: 2 });
-  expect(window.localStorage.length).toBe(1);
+  expect(selections()).toBe(1);
 });
 
 it("the context menu opened from the keyboard, a touch long-press or a macOS ctrl-click saves the selection; none fires click or a non-zero mousedown", async () => {
@@ -210,9 +220,9 @@ it("the context menu opened from the keyboard, a touch long-press or a macOS ctr
   fireEvent.click(await screen.findByRole("button", { name: "Select all" }));
   const link = screen.getByRole("link", { name: "Print page (3 actions)" });
   fireEvent.mouseDown(link, { button: 0, ctrlKey: true });
-  expect(window.localStorage.length).toBe(0);
+  expect(selections()).toBe(0);
   fireEvent.contextMenu(link);
-  expect(window.localStorage.length).toBe(1);
+  expect(selections()).toBe(1);
 });
 
 // W5-UI02.3: effect periods and the plan window are named in local calendar days.

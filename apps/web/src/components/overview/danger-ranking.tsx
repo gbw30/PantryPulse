@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { SALES_LABEL } from "@/components/data-explorer/trust-panel";
 import { currentRunId, ForecastRunsNote, RunForecast, useForecastRun } from "@/components/forecast/forecast-run";
@@ -13,29 +14,20 @@ import { formatUnits } from "@/lib/units";
 import { LocationInspector } from "./location-inspector";
 import { AtlasMap, type MapSite } from "./atlas-map";
 import { DANGER_BANDS, DangerBandGlyph, DangerLegend } from "./risk-legend";
-import { SiteListPanel } from "./site-list-panel";
-import { arrangeSites, buildSiteRows } from "./site-rows";
+import { SiteListPanel, readSort, saveSort } from "./site-list-panel";
+import { SitePanel } from "./site-panel";
+import { arrangeSites, buildSiteRows, type SiteSort } from "./site-rows";
+import { DC_NOTE, retailReason, scoreText } from "./site-story";
 
 type Ranking = Schema["DangerRanking"];
 type Row = Schema["DangerRow"];
 
 const BAND_LABEL = Object.fromEntries(DANGER_BANDS.map((b) => [b.band, b.label])) as Record<Row["band"], string>;
-const percent = (ratio: string) => `${(Number(ratio) * 100).toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
 const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-/** The share the score measures, in words (V1-SPEC §6.6). */
-function scoreText(row: Row, mode: Ranking["mode"]) {
-  if (row.reason === "expiry") return `${percent(row.score_ratio)} of stock projected to expire unsold`;
-  return `${percent(row.score_ratio)} of 7-day ${mode === "RETAIL" ? "sales" : "demand"} projected unmet`;
-}
 const unitsText = (row: Row) => `${formatUnits(row.driving_units, row.unit)} ${row.reason === "expiry" ? "expiring unsold" : "projected unmet"}`;
-const retailReason = (row: Row) => row.reason === "expiry"
-  ? "Reason: stock expiring unsold (higher than the unmet-sales share)"
-  : "Reason: lost sales (higher than the expiring-stock share)";
 // W5-UI04 (V1-A08): a row built from sales history says so; demand and unknown bases say nothing.
 const basisText = (row: Row) => (row.basis === "sales" ? `Basis: ${SALES_LABEL}` : null);
-// W3 §10: a DC sells nothing, so any stock it doesn't send out is projected to expire unsold.
-const DC_NOTE = "A DC has no sales; stock it doesn't send out counts as expiring";
 type Role = Schema["LocationList"]["locations"][number]["role"];
 
 type View = "list" | "table";
@@ -143,7 +135,11 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<View>("list");
   const [query, setQuery] = useState("");
-  const opener = useRef<HTMLElement | null>(null);
+  const [sort, setSort] = useState<SiteSort>(readSort); // only ever rendered on the client, after the forecast runs load
+  const [details, setDetails] = useState(false);
+  // The row or marker that opened the site, and the button that opened Site details: each takes focus back.
+  const opener = useRef<{ id: string; element: HTMLElement } | null>(null);
+  const detailsOpener = useRef<HTMLElement | null>(null);
   useEffect(() => {
     let active = true;
     networkApi.danger(network.id, forecastRunId).then(
@@ -184,11 +180,30 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
   // stacks under the map. Without one it sits above the list or table.
   const legendMode = mapped && ranked ? ranked.mode : null;
   const location = selected ? byId.get(selected) : undefined;
-  const select = (id: string, element: HTMLElement) => { opener.current = element; setSelected(id); };
-  const close = () => { setSelected(null); opener.current?.focus(); };
+  // The list view opens the site panel in the list's column; Site details (or the table view) opens the per-product table.
+  const panelSite = listView && selected ? rows.find((r) => r.locationId === selected) : undefined;
+  const inspected = location && (details || !listView) ? location : undefined;
+  // Prev/Next follow the list as shown (its sort and search), or the whole list for a site the search leaves out.
+  const order = (q: string) => Object.values(arrangeSites(rows, { sort, query: q })).flat().map((r) => r.locationId).filter((id) => byId.has(id));
+  const filtered = order(query);
+  const sequence = selected && filtered.includes(selected) ? filtered : order("");
+  const index = selected ? sequence.indexOf(selected) : -1;
+  const select = (id: string, element: HTMLElement) => { opener.current = { id, element }; setSelected(id); setDetails(false); };
+  // Back to the list: focus the opener if it opened this site (a row, a marker or a table name), else this site's row.
+  const close = () => {
+    const id = selected;
+    flushSync(() => { setSelected(null); setDetails(false); });
+    const row = id ? document.querySelector<HTMLElement>(`[data-site-id="${CSS.escape(id)}"]`) : null;
+    (opener.current?.id === id && opener.current.element.isConnected ? opener.current.element : row)?.focus();
+  };
+  const closeDetails = () => {
+    if (!listView) return close();
+    setDetails(false);
+    detailsOpener.current?.focus();
+  };
 
   return (
-    <div className={cn("grid min-w-0 gap-4", location && "lg:grid-cols-[minmax(0,1fr)_24rem]")}>
+    <div className={cn("grid min-w-0 gap-4", inspected && "lg:grid-cols-[minmax(0,1fr)_24rem]")}>
       <div className="grid min-w-0 content-start gap-3">
         {places.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading locations…</p>}
         {places.status === "error" && (
@@ -224,14 +239,26 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
           </div>
         )}
         {ranked && !legendMode && <DangerLegend mode={ranked.mode} />}
-        {/* List view: the site list beside the map (below lg, the list first). W5A-08 rebuilds this frame. */}
-        <div className={cn("grid min-w-0 gap-4", listView && (location ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : "lg:grid-cols-[20rem_minmax(0,1fr)]"), "items-start")}>
-          {listView && <SiteListPanel rows={rows} query={query} onQueryChange={setQuery} selectedId={selected} onSelect={select} canSelect={(id) => byId.has(id)} />}
+        {/* List view: the site list beside the map (below lg, the list first); a chosen site's panel replaces the list in
+            its column (spec §4.2), which stays mounted so its groups and scroll are kept. W5A-08 rebuilds this frame. */}
+        <div className={cn("grid min-w-0 gap-4", listView && (inspected ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : "lg:grid-cols-[20rem_minmax(0,1fr)]"), "items-start")}>
+          {listView && (
+            <div hidden={panelSite !== undefined} className="min-w-0">
+              <SiteListPanel rows={rows} query={query} onQueryChange={setQuery} sort={sort} onSortChange={(s) => { setSort(s); saveSort(s); }}
+                selectedId={selected} onSelect={select} canSelect={(id) => byId.has(id)} />
+            </div>
+          )}
+          {panelSite && ranked && (
+            <SitePanel network={network} forecastRunId={forecastRunId} site={panelSite} row={ranked.rows.find((r) => r.location_id === panelSite.locationId)}
+              mode={ranked.mode} role={byId.get(panelSite.locationId)?.role} index={index} count={sequence.length}
+              onStep={(delta) => { setSelected(sequence[index + delta]); setDetails(false); }} onBack={close}
+              onDetails={(element) => { detailsOpener.current = element; setDetails(true); }} detailsOpen={details} />
+          )}
           <div className="grid min-w-0 content-start gap-3">
             {mapped && (
               // Desktop: the capped map leaves room beside it for its caption and legend, top-aligned with it; with the
               // inspector open they stack under the map.
-              <div className={cn("grid gap-1", !location && "lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-x-4")}>
+              <div className={cn("grid gap-1", !inspected && "lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-x-4")}>
                 <AtlasMap label={`Map of ${network.name}`} sites={sites} selectedId={selected} onSelect={select} routes={[]} showAllRoutes={false} animateRoutes={false}
                   dimmedIds={dimmedIds} className="border border-border lg:h-[clamp(8rem,calc(100svh-37rem),22rem)] lg:w-auto lg:max-w-full" />
                 <div className="grid content-start gap-2">
@@ -251,8 +278,8 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
           </div>
         </div>
       </div>
-      {location && <LocationInspector key={location.location_id} network={network} forecastRunId={forecastRunId} location={location} onClose={close}
-        drivingProductId={load.status === "ready" ? load.ranking.rows.find((r) => r.location_id === location.location_id)?.driving_product_id : undefined} />}
+      {inspected && <LocationInspector key={inspected.location_id} network={network} forecastRunId={forecastRunId} location={inspected} onClose={closeDetails}
+        drivingProductId={load.status === "ready" ? load.ranking.rows.find((r) => r.location_id === inspected.location_id)?.driving_product_id : undefined} />}
     </div>
   );
 }

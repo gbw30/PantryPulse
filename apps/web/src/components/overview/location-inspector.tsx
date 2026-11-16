@@ -58,16 +58,13 @@ function ProductProjection({ product, mode, driving }: { product: Product; mode:
   );
 }
 
-/** v1 site inspector (V1-SPEC §6.6) on LocationProjection: per product, in each product's own unit. */
-export function LocationInspector({ network, forecastRunId, location, onClose, drivingProductId }: Props) {
-  const [load, setLoad] = useState<Load>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
-  // W4-03 ux-critic #5: Escape anywhere closes it, as the demo atlas's inspector does (network-atlas.tsx), unless an
-  // open listbox, menu or popover takes the key first.
+/**
+ * W4-03 ux-critic #5: Escape anywhere closes it, unless an open listbox, menu or popover, or a handler before it (the
+ * map's Layers menu), takes the key first. While `enabled` is false it leaves the key to another layer (Site details).
+ */
+export function useEscapeToClose(onClose: () => void, enabled = true) {
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (!enabled || event.key !== "Escape" || event.defaultPrevented) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest('[role="listbox"], [role="menu"], [data-radix-popper-content-wrapper]')) return;
     event.preventDefault();
@@ -77,6 +74,15 @@ export function LocationInspector({ network, forecastRunId, location, onClose, d
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
   }, []);
+}
+
+/** v1 site inspector (V1-SPEC §6.6) on LocationProjection: per product, in each product's own unit. */
+export function LocationInspector({ network, forecastRunId, location, onClose, drivingProductId }: Props) {
+  const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  useEscapeToClose(onClose);
   useEffect(() => {
     let active = true;
     networkApi.projection(network.id, forecastRunId, location.location_id).then(

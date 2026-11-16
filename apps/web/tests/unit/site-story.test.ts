@@ -1,0 +1,79 @@
+// covers: V1-A13
+import { describe, expect, it } from "vitest";
+import { drivingSeries, otherAtRisk, siteStory } from "@/components/overview/site-story";
+import type { Schema } from "@/lib/planning-api";
+
+type Row = Schema["DangerRow"];
+type Product = Schema["ProductProjection"];
+
+const dangerRow = (over: Partial<Row>): Row => ({
+  location_id: "P-1", rank: 1, score_ratio: "0.6", band: "high", reason: "unmet",
+  driving_product_id: "ICECRM", driving_units: 18, unit: "each", first_deficit_date: "2026-11-15", ...over,
+});
+const DATES = ["2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21"];
+const product = (product_id: string, unit: string, over: Partial<Product> = {}): Product => ({
+  product_id, unit, dates: DATES, target: DATES.map(() => 5), served: DATES.map(() => 5), unmet: DATES.map(() => 0),
+  eligible_stock_now: 10, expiring_unsold: DATES.map(() => 0), donation_forecast: null, ...over,
+});
+const projection = (...products: Product[]): Schema["LocationProjection"] => ({
+  network_id: "8b2f4c1e-3a5d-4e6f-9a7b-1c2d3e4f5a60", forecast_run_id: "61829304-5e7f-4091-8c2d-4e5f60718293", location_id: "P-1", mode: "PANTRY", products,
+});
+
+describe("siteStory", () => {
+  it("an expiry row: the quantity in its own unit, the product and the day", () => {
+    expect(siteStory(dangerRow({ reason: "expiry", driving_product_id: "BEEF-GR", driving_units: 595, unit: "lb" }), "Orlando DC")).toBe("595 lbs of BEEF-GR will expire unsold by Nov 15.");
+  });
+
+  it("an unmet row: the site, the quantity in its own unit, the product and the first day", () => {
+    expect(siteStory(dangerRow({}), "Haines City")).toBe("Haines City will be 18 each short of ICECRM from Nov 15.");
+  });
+
+  it("a null first day is never a zero or a date (Review Focus 3)", () => {
+    expect(siteStory(dangerRow({ first_deficit_date: null, driving_units: 0 }), "Haines City")).toBe("Haines City has no ICECRM shortfall in the next 7 days.");
+    expect(siteStory(dangerRow({ reason: "expiry", first_deficit_date: null, driving_units: 0 }), "Haines City")).toBe("No ICECRM is projected to expire unsold in the next 7 days.");
+  });
+});
+
+describe("drivingSeries", () => {
+  const unmet = [0, 5, null, 11, 13, 12, 15];
+  const expiring = [40, null, 0, 0, 3, 0, 0];
+  const data = projection(product("RICE-5", "bag"), product("ICECRM", "each", { unmet, expiring_unsold: expiring, basis: "sales" }));
+
+  it("an unmet row charts the driving product's unmet days, nulls kept as null", () => {
+    expect(drivingSeries(dangerRow({}), data)).toEqual({ dates: DATES, values: unmet, unit: "each", kind: "short", basis: "sales" });
+  });
+
+  it("an expiry row charts expiring unsold", () => {
+    expect(drivingSeries(dangerRow({ reason: "expiry" }), data)).toEqual({ dates: DATES, values: expiring, unit: "each", kind: "expiring", basis: "sales" });
+  });
+
+  it("a product without a basis says null", () => {
+    expect(drivingSeries(dangerRow({ driving_product_id: "RICE-5" }), data)?.basis).toBeNull();
+  });
+
+  it("is null when the driving product isn't in the projection, or it has no expiring series", () => {
+    expect(drivingSeries(dangerRow({ driving_product_id: "MILK" }), data)).toBeNull();
+    expect(drivingSeries(dangerRow({ reason: "expiry", driving_product_id: "RICE-5" }), projection(product("RICE-5", "bag", { expiring_unsold: null })))).toBeNull();
+  });
+});
+
+describe("otherAtRisk", () => {
+  it("lists the other products with a positive unmet or expiring total, each in its own unit, never summed", () => {
+    const data = projection(
+      product("ICECRM", "each", { unmet: [0, 5, 5, 0, 0, 0, 0] }),
+      product("MILK-WH", "each", { unmet: [10, 20, null, 18, 0, 0, 0] }),
+      product("RICE-5", "bag"),
+      product("BEEF-GR", "lb", { expiring_unsold: [0, 0, 12, null, 0, 0, 0] }),
+      product("WATER-24", "case", { unmet: [1, 0, 0, 0, 0, 0, 0], expiring_unsold: [0, 0, 0, 0, 0, 0, 2] }),
+    );
+    expect(otherAtRisk(dangerRow({}), data)).toEqual([
+      { productCode: "MILK-WH", line: "48 each short" },
+      { productCode: "BEEF-GR", line: "12 lbs expiring unsold" },
+      { productCode: "WATER-24", line: "1 case short · 2 cases expiring unsold" },
+    ]);
+  });
+
+  it("a product with only null or zero days is not at risk", () => {
+    expect(otherAtRisk(dangerRow({}), projection(product("MILK", "each", { unmet: DATES.map(() => null), expiring_unsold: null })))).toEqual([]);
+  });
+});

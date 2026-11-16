@@ -181,8 +181,9 @@ export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAll
   return (
     <section aria-label={label} className={cn("relative aspect-video w-full rounded-lg", className)}>
       {/* Before the markers in the DOM, so the controls are a few tabs away however many sites there are. */}
+      {/* The Layers menu takes its own Escape (preventDefault), so an open site panel stays open (W5A-06). */}
       <div className="absolute top-2 right-2 z-20 grid grid-cols-2 gap-1"
-        onKeyDown={(event) => { if (event.key === "Escape" && layersOpen) { setLayersOpen(false); layersButton.current?.focus(); } }}>
+        onKeyDown={(event) => { if (event.key === "Escape" && layersOpen) { event.preventDefault(); setLayersOpen(false); layersButton.current?.focus(); } }}>
         <Button variant="outline" size="icon-sm" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(ZOOM_STEP)}><Plus aria-hidden="true" /></Button>
         <Button variant="outline" size="icon-sm" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus aria-hidden="true" /></Button>
         <Button variant="outline" size="icon-sm" aria-label="Fit all" title="Fit all" onClick={fitAll}><Scan aria-hidden="true" /></Button>

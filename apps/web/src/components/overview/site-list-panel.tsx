@@ -25,7 +25,7 @@ const ALL_OPEN: Record<SiteGroup, boolean> = { attention: true, watch: true, ok:
 
 // The sort is remembered per browser; storage that is unavailable or blocked means the default.
 const SORT_KEY = "pp-overview-sort";
-function readSort(): SiteSort {
+export function readSort(): SiteSort {
   try {
     const stored = window.localStorage.getItem(SORT_KEY);
     return SORTS.find((s) => s.sort === stored)?.sort ?? "danger";
@@ -33,7 +33,7 @@ function readSort(): SiteSort {
     return "danger";
   }
 }
-function saveSort(sort: SiteSort) {
+export function saveSort(sort: SiteSort) {
   try {
     window.localStorage.setItem(SORT_KEY, sort);
   } catch {
@@ -46,6 +46,9 @@ type Props = {
   /** Controlled, so the map can dim the sites the search leaves out. */
   query: string;
   onQueryChange(query: string): void;
+  /** Controlled, so the site panel's Prev/Next follow the list's order (W5A-06). */
+  sort: SiteSort;
+  onSortChange(sort: SiteSort): void;
   selectedId: string | null;
   /** The map's select handler: `opener` is the activated row, so a panel can return focus to it. */
   onSelect(id: string, opener: HTMLElement): void;
@@ -58,9 +61,15 @@ type Props = {
  * open; Watch, OK and Not ranked collapsed with a count). Each row is a button with the band's shape and its text for
  * screen readers, the site name, and one line on the driving product in its own unit.
  */
-export function SiteListPanel({ rows, query, onQueryChange, selectedId, onSelect, canSelect = () => true }: Props) {
-  const [sort, setSort] = useState<SiteSort>(readSort); // only ever rendered on the client, after the ranking loads
+export function SiteListPanel({ rows, query, onQueryChange, sort, onSortChange, selectedId, onSelect, canSelect = () => true }: Props) {
   const [open, setOpen] = useState(CLOSED);
+  // A site chosen elsewhere (a marker, or the panel's Prev/Next) opens its group, so its row can take focus back.
+  const [shownId, setShownId] = useState(selectedId);
+  if (selectedId !== shownId) {
+    setShownId(selectedId);
+    const group = rows.find((r) => r.locationId === selectedId)?.group;
+    if (group && !open[group]) setOpen((o) => ({ ...o, [group]: true }));
+  }
   const id = useId();
   const groups = arrangeSites(rows, { sort, query });
   const matches = Object.values(groups).reduce((n, list) => n + list.length, 0);
@@ -76,7 +85,7 @@ export function SiteListPanel({ rows, query, onQueryChange, selectedId, onSelect
           <p className="text-[13px] text-muted-foreground">Next 7 days{note && ` · ${note}`}</p>
           <div className="flex items-center gap-2 text-sm">
             <span id={`${id}-sort`} className="font-semibold text-muted-foreground">Sort</span>
-            <Select value={sort} onValueChange={(value) => { setSort(value as SiteSort); saveSort(value as SiteSort); }}>
+            <Select value={sort} onValueChange={(value) => onSortChange(value as SiteSort)}>
               <SelectTrigger size="sm" aria-labelledby={`${id}-sort ${id}-sort-value`} className="rounded-full border-transparent bg-pp-tint font-semibold shadow-none dark:bg-pp-tint">
                 <SelectValue id={`${id}-sort-value`} />
               </SelectTrigger>
@@ -129,14 +138,10 @@ function SiteRowButton({ row, selected, disabled, onSelect }: { row: SiteRow; se
   // The band's text joins the visible name and subtitle for screen readers (an sr-only span splits the name in Chrome).
   const name = `${row.name}, ${row.band ? BAND_LABEL[row.band] : "Not ranked"}. ${row.subtitle}${row.onMap ? "" : ". Not on the map"}`;
   return (
-    <button type="button" aria-label={name} aria-current={selected || undefined} disabled={disabled} onClick={(event) => onSelect(row.locationId, event.currentTarget)}
+    <button type="button" aria-label={name} aria-current={selected || undefined} disabled={disabled} data-site-id={row.locationId} onClick={(event) => onSelect(row.locationId, event.currentTarget)}
       className={cn("flex min-h-14 w-full items-start gap-2.5 border-t border-border px-1 py-3 text-left hover:bg-pp-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent",
         selected && "bg-pp-tint")}>
-      <span className="mt-1 inline-flex">
-        {row.band ? <DangerBandGlyph band={row.band} /> : (
-          <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden="true" data-band-shape="square" className="shrink-0"><rect x="2" y="2" width="10" height="10" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" /></svg>
-        )}
-      </span>
+      <span className="mt-1 inline-flex"><SiteBandGlyph band={row.band} /></span>
       <span className="grid min-w-0">
         <span className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-serif text-base font-medium">{row.name}</span>
@@ -145,5 +150,12 @@ function SiteRowButton({ row, selected, disabled, onSelect }: { row: SiteRow; se
         <span className="text-[13px] text-muted-foreground">{row.subtitle}</span>
       </span>
     </button>
+  );
+}
+
+/** The band's shape; a square for a site that is not ranked. */
+export function SiteBandGlyph({ band }: { band: SiteRow["band"] }) {
+  return band ? <DangerBandGlyph band={band} /> : (
+    <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden="true" data-band-shape="square" className="shrink-0"><rect x="2" y="2" width="10" height="10" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" /></svg>
   );
 }

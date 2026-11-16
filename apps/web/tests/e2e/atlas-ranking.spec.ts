@@ -12,6 +12,12 @@ const names = Object.fromEntries(example("LocationList").locations.map((l) => [l
 const siteName = Object.fromEntries(example("LocationList").locations.map((l) => [l.location_id, l.name]));
 /** A site's row in the list view (W5A-05): a button named "<site name>, <band>. <subtitle>". */
 const siteRow = (page: Page, id: string) => page.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${siteName[id] ?? id},`) });
+/** W5A-06: a row or marker opens the site panel in the list's column; its "Site details" opens the per-product inspector. */
+const panelOf = (page: Page, id: string) => page.getByRole("region", { name: `Site panel · ${siteName[id]}` });
+async function openDetails(page: Page, id: string) {
+  await siteRow(page, id).click();
+  await panelOf(page, id).getByRole("button", { name: "Site details" }).click();
+}
 
 async function open(page: Page, served = ranking, extra: Parameters<typeof mockV1>[1] = {}, net = network) {
   const calls = await mockV1(page, {
@@ -43,16 +49,16 @@ test("@V1-A13 table alternative lists the same ranking", async ({ page }) => {
   await expect(list).toHaveCount(example("LocationList").locations.length);
   const listed = (await list.getByRole("button").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")!.split(",")[0]))).slice(0, ranking.rows.length);
   expect(listed).toEqual(ranking.rows.map((r) => siteName[r.location_id]));
-  await section.getByRole("button", { name: "Table" }).click();
-  await expect(section.getByRole("button", { name: "Table" })).toHaveAttribute("aria-pressed", "true");
+  await section.getByRole("button", { name: "Table", exact: true }).click();
+  await expect(section.getByRole("button", { name: "Table", exact: true })).toHaveAttribute("aria-pressed", "true");
   const rows = section.getByRole("table", { name: /Danger ranking/ }).locator("tbody tr");
   await expect(rows).toHaveCount(ranking.rows.length);
   expect(await rows.evaluateAll((trs) => trs.map((tr) => tr.querySelector("td")!.textContent))).toEqual(ranking.rows.map((r) => names[r.location_id]));
 });
 
-test("@V1-A13 selecting a row opens the site inspector", async ({ page }) => {
+test("@V1-A13 selecting a row opens the site panel, and Site details the site inspector", async ({ page }) => {
   const calls = await open(page);
-  await siteRow(page, "P-12").click();
+  await openDetails(page, "P-12");
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector.getByRole("heading", { name: "Archer Road Pantry" })).toBeFocused();
   await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
@@ -65,6 +71,8 @@ test("@V1-A13 selecting a row opens the site inspector", async ({ page }) => {
   for (const query of asked) expect(query).toEqual({ forecast_run_id: ranking.forecast_run_id, location_id: "P-12" });
   await inspector.getByRole("button", { name: "Close inspector" }).click();
   await expect(inspector).toHaveCount(0);
+  await expect(panelOf(page, "P-12").getByRole("button", { name: "Site details" })).toBeFocused();
+  await panelOf(page, "P-12").getByRole("button", { name: "Back to list" }).click();
   await expect(siteRow(page, "P-12")).toBeFocused();
 });
 
@@ -81,11 +89,15 @@ test("@V1-A13 locations are placed by their coordinates, and one without coordin
   await expect(siteRow(page, "P-12")).toContainText("Not on the map");
   await expect(map.getByText("1 not on the map (no coordinates)")).toBeVisible();
   // The table view names it under the map.
-  await section.getByRole("button", { name: "Table" }).click();
+  await section.getByRole("button", { name: "Table", exact: true }).click();
   await expect(section.getByRole("list", { name: "Not on the map (no coordinates)" })).toHaveText(names["P-12"]);
+  // The table view's name opens the inspector directly; it has no list to replace.
   await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).click();
   const inspector = page.getByRole("region", { name: "Site inspector · Eastside Pantry" });
   await expect(inspector.getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
+  // The list view: the marker opens the site panel, which says the same.
+  await section.getByRole("button", { name: "List", exact: true }).click();
+  await expect(panelOf(page, "P-07").getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
 });
 
 for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
@@ -96,14 +108,17 @@ for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
     await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas ranking list ${width}`);
     await siteRow(page, "P-12").click();
+    await expect(panelOf(page, "P-12").getByRole("figure")).toBeVisible();
+    await expectNoSeriousA11yViolations(page, testInfo, `atlas site panel ${width}`);
+    await panelOf(page, "P-12").getByRole("button", { name: "Site details" }).click();
     await expect(page.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas inspector ${width}`);
-    await section.getByRole("button", { name: "Table" }).click();
+    await section.getByRole("button", { name: "Table", exact: true }).click();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas ranking table ${width}`);
     // Keyboard: the view toggle is reachable and operable.
-    await section.getByRole("button", { name: "List" }).focus();
+    await section.getByRole("button", { name: "List", exact: true }).focus();
     await page.keyboard.press("Enter");
-    await expect(section.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    await expect(section.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
@@ -166,7 +181,7 @@ test("@V1-A20 with the inspector open at 1440x900, no legend text overflows its 
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  await siteRow(page, "P-12").click();
+  await openDetails(page, "P-12");
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector).toBeVisible();
   const legend = section.getByRole("list", { name: "Danger bands" }).locator("..");
@@ -204,21 +219,24 @@ test("@V1-A20 a focused map marker shows its site name", async ({ page }) => {
   await expect(name).toBeVisible();
 });
 
-test("@V1-A20 Escape closes the live inspector and returns focus to its opener", async ({ page }) => {
+test("@V1-A20 Escape closes the live inspector, then the site panel, and returns focus to each opener", async ({ page }) => {
   await open(page);
   const opener = siteRow(page, "P-12");
-  await opener.click();
+  await openDetails(page, "P-12");
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
   await inspector.getByRole("table", { name: "WATER-24 in cases" }).click(); // focus elsewhere in the inspector
   await page.keyboard.press("Escape");
   await expect(inspector).toHaveCount(0);
+  await expect(panelOf(page, "P-12").getByRole("button", { name: "Site details" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panelOf(page, "P-12")).toHaveCount(0);
   await expect(opener).toBeFocused();
 
   const marker = page.getByRole("region", { name: `Map of ${network.name}` }).getByRole("button", { name: `${names["P-07"]}, Low danger` });
   await marker.click();
-  await expect(page.getByRole("region", { name: "Site inspector · Eastside Pantry" })).toBeVisible();
+  await expect(panelOf(page, "P-07")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("region", { name: "Site inspector · Eastside Pantry" })).toHaveCount(0);
+  await expect(panelOf(page, "P-07")).toHaveCount(0);
   await expect(marker).toBeFocused();
 });

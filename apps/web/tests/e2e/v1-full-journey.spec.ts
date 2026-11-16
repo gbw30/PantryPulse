@@ -202,7 +202,10 @@ test.describe("Pantry sample", () => {
     const response = await projection;
     expect(response.status()).toBe(200);
     expect(Object.fromEntries(new URL(response.url()).searchParams)).toEqual({ forecast_run_id: run, location_id: top.location_id });
-    const inspector = page.getByRole("region", { name: `Site inspector · ${names.get(top.location_id)!.replace(/ \([^)]*\)$/, "")}` });
+    // W5A-06: the row opens the site panel (its request is the one above); Site details opens the inspector.
+    const topName = names.get(top.location_id)!.replace(/ \([^)]*\)$/, "");
+    await page.getByRole("region", { name: `Site panel · ${topName}` }).getByRole("button", { name: "Site details" }).click();
+    const inspector = page.getByRole("region", { name: `Site inspector · ${topName}` });
     await expect(inspector).toContainText(`Forecast run ${run!.slice(0, 8)}. Forecasts are projections.`);
     await expect(inspector.getByRole("table").first()).toBeVisible();
     await expect(inspector).not.toContainText(/total/i);
@@ -252,6 +255,8 @@ test("@V1-A23 the donation forecast is shown not confirmed, and danger is the sa
   await chooseNetwork(page, withDonations.name);
   await page.goto("/overview");
   const section = page.getByRole("region", { name: `Danger ranking · ${withDonations.name}` });
+  // The table view's name opens the inspector directly (W5A-06; the list view opens the site panel first).
+  await section.getByRole("button", { name: "Table", exact: true }).click({ timeout: FORECAST_TIMEOUT });
   await section.getByRole("button", { name: "Pantry One (P1)", exact: true }).click({ timeout: FORECAST_TIMEOUT });
   await expect(page.getByRole("region", { name: "Site inspector · Pantry One" })).toContainText("Donations (forecast, not confirmed)");
   await page.goto("/data");

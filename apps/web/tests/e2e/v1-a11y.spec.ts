@@ -188,6 +188,14 @@ for (const [width, height] of VIEWPORTS) {
       const row = section.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${P12.name},`) });
       await tabTo(page, row);
       await page.keyboard.press("Enter");
+      // W5A-06: the row opens the site panel in the list's column; its Site details opens the per-product inspector.
+      const panel = page.getByRole("region", { name: `Site panel · ${P12.name}` });
+      await expect(panel.getByRole("heading", { name: P12.name })).toBeFocused();
+      await expect(panel.getByRole("figure")).toBeVisible();
+      await expectAxeClean(page, testInfo, `atlas site panel ${width}`);
+      const details = panel.getByRole("button", { name: "Site details" });
+      await tabTo(page, details);
+      await page.keyboard.press("Enter");
       const inspector = page.getByRole("region", { name: `Site inspector · ${P12.name}` });
       await expect(inspector.getByRole("heading", { name: P12.name })).toBeFocused();
       await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
@@ -195,9 +203,13 @@ for (const [width, height] of VIEWPORTS) {
       await tabTo(page, inspector.getByRole("button", { name: "Close inspector" }));
       await page.keyboard.press("Enter");
       await expect(inspector).toHaveCount(0);
+      await expect(details).toBeFocused();
+      await tabTo(page, panel.getByRole("button", { name: "Back to list" }), "Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(panel).toHaveCount(0);
       await expect(row).toBeFocused();
 
-      const table = section.getByRole("button", { name: "Table" });
+      const table = section.getByRole("button", { name: "Table", exact: true });
       await tabTo(page, table, "Shift+Tab");
       await page.keyboard.press("Enter");
       await expect(table).toHaveAttribute("aria-pressed", "true");

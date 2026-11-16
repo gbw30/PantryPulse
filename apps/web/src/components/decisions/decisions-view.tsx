@@ -8,6 +8,7 @@ import { solverText } from "@/components/scenario-lab/results";
 import { AppShell } from "@/components/shell/app-shell";
 import { SampleBadge, useNetwork } from "@/components/shell/network-switcher";
 import { modeSummary } from "@/lib/mode-vocabulary";
+import { rememberComparison } from "@/lib/last-comparison";
 import { networkApi, type Network } from "@/lib/network-api";
 import { ApiError, isUuid, type Schema } from "@/lib/planning-api";
 import { ActionList } from "./action-list";
@@ -104,7 +105,12 @@ function Loaded({ network, comparisonId, method }: { network: Network; compariso
   useEffect(() => {
     let active = true;
     loadPlan(network.id, comparisonId, method).then(
-      (plan) => { if (active) setLoad({ status: "ready", ...plan }); },
+      (plan) => {
+        if (!active) return;
+        // The Overview's "See what to do" comes back here for this network (spec §4.14).
+        if (plan.saved.network_id === network.id) rememberComparison(network.id, { comparisonId, method });
+        setLoad({ status: "ready", ...plan });
+      },
       (error: unknown) => {
         // Both reads are scoped to the sidebar network, so another network's comparison arrives as a 404.
         const text = error instanceof ApiError && error.code === "METHOD_NOT_IN_COMPARISON" ? methodNotCompared(method)
