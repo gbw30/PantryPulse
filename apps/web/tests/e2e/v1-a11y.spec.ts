@@ -181,11 +181,11 @@ for (const [width, height] of VIEWPORTS) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto("/overview");
       const section = page.getByRole("region", { name: `Danger ranking · ${atlasNetwork.name}` });
-      await expect(section.getByRole("list", { name: "Locations by danger" })).toBeVisible();
+      await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
       await expectAxeClean(page, testInfo, `atlas ranking ${width}`);
 
       await skipToMain(page);
-      const row = section.getByRole("button", { name: `${P12.name} (P-12)`, exact: true });
+      const row = section.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${P12.name},`) });
       await tabTo(page, row);
       await page.keyboard.press("Enter");
       const inspector = page.getByRole("region", { name: `Site inspector · ${P12.name}` });

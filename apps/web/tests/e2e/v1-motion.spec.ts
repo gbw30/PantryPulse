@@ -35,7 +35,7 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     });
     await page.goto("/overview");
     const section = page.getByRole("region", { name: `Danger ranking · ${atlasNetwork.name}` });
-    await section.getByRole("button", { name: `${P12.name} (P-12)`, exact: true }).click();
+    await section.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${P12.name},`) }).click();
     await expect(page.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
     await section.getByRole("button", { name: "Table" }).click();
     await page.keyboard.press("Escape");

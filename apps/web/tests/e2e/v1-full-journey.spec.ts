@@ -175,19 +175,30 @@ test.describe("Pantry sample", () => {
     const expected = [...rows].sort((a, b) => a.rank - b.rank).map((r) => names.get(r.location_id));
 
     const section = page.getByRole("region", { name: `Danger ranking · ${name}` });
-    const list = section.getByRole("list", { name: "Locations by danger" }).getByRole("listitem");
-    await expect(list).toHaveCount(rows.length);
-    const listed = await list.evaluateAll((items) => items.map((li) => li.getAttribute("aria-label")!.split(", rank ")[0]));
-    expect(listed).toEqual(expected);
+    // W5A-05 list view: every location is a row named "<site name>, <band>. …"; with every group expanded the ranked rows
+    // come first, in rank order (the groups follow the bands), then Not ranked.
+    const sites = section.getByRole("region", { name: "Sites" });
+    const collapsed = sites.getByRole("button", { expanded: false });
+    const expandAll = async () => {
+      await expect(sites.getByRole("listitem").first()).toBeVisible(); // the list has rendered
+      while (await collapsed.count()) await collapsed.first().click();
+    };
+    await expandAll();
+    const buttons = sites.getByRole("listitem").getByRole("button");
+    await expect(buttons).toHaveCount(names.size);
+    const plain = expected.map((n) => n!.replace(/ \([^)]*\)$/, ""));
+    const listed = (await buttons.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")!))).slice(0, rows.length);
+    expect(listed.map((l, i) => l.slice(0, plain[i].length + 1))).toEqual(plain.map((n) => `${n},`));
     await section.getByRole("button", { name: "Table", exact: true }).click();
     const cells = section.getByRole("table", { name: /Danger ranking/ }).locator("tbody tr");
     await expect(cells).toHaveCount(rows.length);
     expect(await cells.evaluateAll((trs) => trs.map((tr) => tr.querySelector("td")!.textContent))).toEqual(expected);
     await section.getByRole("button", { name: "List", exact: true }).click();
+    await expandAll();
 
     const top = rows.find((r) => r.rank === 1)!;
     const projection = page.waitForResponse((r) => r.url().includes(`/api/v1/networks/${id}/projection?`));
-    await section.getByRole("button", { name: names.get(top.location_id)!, exact: true }).click();
+    await buttons.first().click(); // rank #1
     const response = await projection;
     expect(response.status()).toBe(200);
     expect(Object.fromEntries(new URL(response.url()).searchParams)).toEqual({ forecast_run_id: run, location_id: top.location_id });

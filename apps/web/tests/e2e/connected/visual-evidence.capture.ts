@@ -56,13 +56,13 @@ test("@V1-A20 capture the v1 screens at three viewports, light and dark", async 
   await chooseNetwork(page, retail);
   await runForecast(page, retail);
   const retailRanking = page.getByRole("region", { name: `Danger ranking · ${retail}` });
-  await capture(page, "atlas-ranking-retail", retailRanking.getByRole("list", { name: "Locations by danger" }));
+  await capture(page, "atlas-ranking-retail", retailRanking.getByRole("region", { name: "Sites" }));
 
   await chooseNetwork(page, pantry);
   await runForecast(page, pantry);
   const ranking = page.getByRole("region", { name: `Danger ranking · ${pantry}` });
-  await capture(page, "atlas-ranking-pantry", ranking.getByRole("list", { name: "Locations by danger" }));
-  await ranking.getByRole("list", { name: "Locations by danger" }).getByRole("listitem").first().getByRole("button").first().click();
+  await capture(page, "atlas-ranking-pantry", ranking.getByRole("region", { name: "Sites" }));
+  await ranking.getByRole("region", { name: "Sites" }).getByRole("listitem").first().getByRole("button").click();
   await capture(page, "site-inspector-pantry", page.getByRole("region", { name: /^Site inspector · / }));
 
   await page.goto("/data");

@@ -119,7 +119,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     await page.goto("/overview");
     await expect(page.locator("html")).toHaveClass(DARK);
     const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-    const row = section.getByRole("button", { name: `${P12.name} (P-12)`, exact: true });
+    const row = section.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${P12.name},`) });
     await expect(row).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`overview-dark-${width}.png`), fullPage: true });
     await expectNoSeriousA11yViolations(page, testInfo, `overview dark ${width}x${height} ranking`);

@@ -40,6 +40,8 @@ type Props = {
   label?: string;
   /** Sizes the map; it fills this box. */
   className?: string;
+  /** Sites the list's search leaves out: drawn faint, still focusable and named. */
+  dimmedIds?: ReadonlySet<string>;
 };
 
 const MARKER_PX = 24; // a single marker's hit area (WCAG 2.5.8 minimum)
@@ -82,7 +84,7 @@ function ClusterGlyph({ band, count }: { band: Band; count: number }) {
  * markers that cluster when crowded, and our own pan and zoom (drag, wheel, pinch, keys, buttons). Nothing is fetched
  * from another origin. The first view fits every placed site; a site with no coordinates is counted, never guessed.
  */
-export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAllRoutesChange, label = "Site map", className }: Props) {
+export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAllRoutesChange, label = "Site map", className, dimmedIds }: Props) {
   const { transform: t, bind, zoomBy, panBy, fitAll, flyTo } = usePanZoom({ minK: MIN_K, maxK: MAX_K });
   const bindRef = bind.ref;
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -229,11 +231,12 @@ export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAll
         {clusters.map((cluster) => {
           const { x, y } = screen(cluster);
           const selected = selectedId !== null && cluster.ids.includes(selectedId);
+          const dimmed = !!dimmedIds && cluster.ids.every((id) => dimmedIds.has(id));
           if (cluster.ids.length > 1) {
             const name = `${cluster.ids.length} sites, worst: ${bandLabel(cluster.worst)}`;
             return (
               <button key={cluster.ids.join(" ")} type="button" aria-label={name} title={`${name}. Zooms in until they separate.`} style={{ left: x, top: y }}
-                className="absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35")}
                 onClick={() => split(cluster)}>
                 <ClusterGlyph band={cluster.worst} count={cluster.ids.length} />
                 {selected && <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pp-action" />}
@@ -246,7 +249,7 @@ export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAll
           return (
             <button key={site.locationId} type="button" aria-label={name} aria-current={selected || undefined}
               title={site.notRankedReason ? `${name}: ${site.notRankedReason}` : name} style={{ left: x, top: y }}
-              className="group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+              className={cn("group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35")}
               onClick={(event) => onSelect(site.locationId, event.currentTarget)}>
               {site.band ? <DangerBandGlyph band={site.band} size={16} /> : (
                 <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true" data-band-shape="square"><rect x="1.5" y="1.5" width="9" height="9" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" /></svg>

@@ -9,6 +9,9 @@ import { envelope, example, mockV1, publishedRun } from "./v1-mocks";
 const ranking = example("DangerRanking");
 const network = example("NetworkList").networks.find((n) => n.id === ranking.network_id)!;
 const names = Object.fromEntries(example("LocationList").locations.map((l) => [l.location_id, `${l.name} (${l.location_id})`]));
+const siteName = Object.fromEntries(example("LocationList").locations.map((l) => [l.location_id, l.name]));
+/** A site's row in the list view (W5A-05): a button named "<site name>, <band>. <subtitle>". */
+const siteRow = (page: Page, id: string) => page.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${siteName[id] ?? id},`) });
 
 async function open(page: Page, served = ranking, extra: Parameters<typeof mockV1>[1] = {}, net = network) {
   const calls = await mockV1(page, {
@@ -31,21 +34,25 @@ async function open(page: Page, served = ranking, extra: Parameters<typeof mockV
 test("@V1-A13 table alternative lists the same ranking", async ({ page }) => {
   await open(page);
   const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  const list = section.getByRole("list", { name: "Locations by danger" }).getByRole("listitem");
-  await expect(list).toHaveCount(ranking.rows.length);
-  const listed = await list.evaluateAll((items) => items.map((li) => li.getAttribute("aria-label")!.split(",")[0]));
+  const sites = section.getByRole("region", { name: "Sites" });
+  const collapsed = sites.getByRole("button", { expanded: false });
+  await expect(collapsed).toHaveCount(2); // OK and Not ranked; also waits for the list to render
+  while (await collapsed.count()) await collapsed.first().click();
+  // Every location is a row; the ranked ones come first, in rank order (groups follow the bands), then Not ranked.
+  const list = sites.getByRole("listitem");
+  await expect(list).toHaveCount(example("LocationList").locations.length);
+  const listed = (await list.getByRole("button").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")!.split(",")[0]))).slice(0, ranking.rows.length);
+  expect(listed).toEqual(ranking.rows.map((r) => siteName[r.location_id]));
   await section.getByRole("button", { name: "Table" }).click();
   await expect(section.getByRole("button", { name: "Table" })).toHaveAttribute("aria-pressed", "true");
   const rows = section.getByRole("table", { name: /Danger ranking/ }).locator("tbody tr");
   await expect(rows).toHaveCount(ranking.rows.length);
-  expect(await rows.evaluateAll((trs) => trs.map((tr) => tr.querySelector("td")!.textContent))).toEqual(listed);
-  expect(listed).toEqual(ranking.rows.map((r) => names[r.location_id]));
+  expect(await rows.evaluateAll((trs) => trs.map((tr) => tr.querySelector("td")!.textContent))).toEqual(ranking.rows.map((r) => names[r.location_id]));
 });
 
 test("@V1-A13 selecting a row opens the site inspector", async ({ page }) => {
   const calls = await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  await section.getByRole("button", { name: names["P-12"], exact: true }).click();
+  await siteRow(page, "P-12").click();
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector.getByRole("heading", { name: "Archer Road Pantry" })).toBeFocused();
   await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
@@ -58,7 +65,7 @@ test("@V1-A13 selecting a row opens the site inspector", async ({ page }) => {
   for (const query of asked) expect(query).toEqual({ forecast_run_id: ranking.forecast_run_id, location_id: "P-12" });
   await inspector.getByRole("button", { name: "Close inspector" }).click();
   await expect(inspector).toHaveCount(0);
-  await expect(section.getByRole("button", { name: names["P-12"], exact: true })).toBeFocused();
+  await expect(siteRow(page, "P-12")).toBeFocused();
 });
 
 test("@V1-A13 locations are placed by their coordinates, and one without coordinates is listed, not guessed", async ({ page }) => {
@@ -71,8 +78,11 @@ test("@V1-A13 locations are placed by their coordinates, and one without coordin
   const east = (await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).boundingBox())!;
   expect(hub.x).toBeLessThan(east.x);
   expect(hub.y).toBeGreaterThan(east.y);
-  await expect(section.getByRole("list", { name: "Not on the map (no coordinates)" })).toHaveText(names["P-12"]);
+  await expect(siteRow(page, "P-12")).toContainText("Not on the map");
   await expect(map.getByText("1 not on the map (no coordinates)")).toBeVisible();
+  // The table view names it under the map.
+  await section.getByRole("button", { name: "Table" }).click();
+  await expect(section.getByRole("list", { name: "Not on the map (no coordinates)" })).toHaveText(names["P-12"]);
   await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).click();
   const inspector = page.getByRole("region", { name: "Site inspector · Eastside Pantry" });
   await expect(inspector.getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
@@ -83,9 +93,9 @@ for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
     await page.setViewportSize({ width, height });
     await open(page);
     const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-    await expect(section.getByRole("list", { name: "Locations by danger" })).toBeVisible();
+    await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas ranking list ${width}`);
-    await section.getByRole("button", { name: names["P-12"], exact: true }).click();
+    await siteRow(page, "P-12").click();
     await expect(page.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas inspector ${width}`);
     await section.getByRole("button", { name: "Table" }).click();
@@ -99,11 +109,12 @@ for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
 }
 
 // W5-UI02.5 (W4-03 ux-critic #5): the Overview's first view. Five ranked rows, so #3 is a real third row.
+// W5A-05: ranks #1–#3 are high, so all three are rows of the open "Needs attention" group (Watch and OK start collapsed).
 function fiveRows(mode: "PANTRY" | "RETAIL" = "PANTRY") {
   const served = example("DangerRanking");
   served.mode = mode;
-  const low = served.rows[1];
-  served.rows.push(...[3, 4, 5].map((rank) => ({ ...low, location_id: `P-9${rank}`, rank })));
+  const [high, low] = served.rows;
+  served.rows = [high, ...[2, 3].map((rank) => ({ ...high, location_id: `P-9${rank}`, rank })), { ...low, rank: 4 }, { ...low, location_id: "P-95", rank: 5 }];
   // Retail from sales history is the longest line: the reason and the sales basis (W5-UI04) on every row.
   if (mode === "RETAIL") served.rows = served.rows.map((row) => ({ ...row, basis: "sales" as const }));
   return served;
@@ -132,9 +143,10 @@ for (const [width, height, mode] of [[1440, 900, "PANTRY"], [1280, 720, "PANTRY"
     await open(page, served, presenterRun(mode), { ...network, name: SAMPLE_NAME[mode] });
     await page.getByRole("group", { name: "Presenter controls" }).getByRole("button", { name: "Run forecast" }).click();
     await expect(page.getByText("Forecast finished. The views below use the new run.")).toBeVisible();
-    const items = page.getByRole("list", { name: "Locations by danger" }).getByRole("listitem");
-    await expect(items).toHaveCount(5);
-    if (mode === "RETAIL") await expect(items.first()).toContainText("A DC has no sales");
+    const items = page.getByRole("list", { name: "Needs attention" }).getByRole("listitem");
+    await expect(items).toHaveCount(3);
+    // The list row is one line (L2); the DC note stays in the table view (danger-ranking.test.tsx).
+    if (mode === "RETAIL") await expect(items.first()).toContainText("WATER-24 · 55 cases expiring by Nov 8");
     await page.evaluate(() => window.scrollTo(0, 0));
     // At least 24 px under #3, so a small change in copy or data doesn't push it out of the first view.
     for (const i of [0, 1, 2]) {
@@ -154,7 +166,7 @@ test("@V1-A20 with the inspector open at 1440x900, no legend text overflows its 
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  await section.getByRole("button", { name: names["P-12"], exact: true }).click();
+  await siteRow(page, "P-12").click();
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector).toBeVisible();
   const legend = section.getByRole("list", { name: "Danger bands" }).locator("..");
@@ -175,7 +187,7 @@ test("@V1-A20 with the inspector open at 1440x900, no legend text overflows its 
 test("@V1-A20 Run forecast sits outside the ranking, labeled for presenters", async ({ page }) => {
   await open(page);
   const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  await expect(section.getByRole("list", { name: "Locations by danger" })).toBeVisible();
+  await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
   await expect(section.getByRole("button", { name: "Run forecast" })).toHaveCount(0);
   const controls = page.getByRole("group", { name: "Presenter controls" });
   await expect(controls).toContainText("Presenter");
@@ -194,8 +206,7 @@ test("@V1-A20 a focused map marker shows its site name", async ({ page }) => {
 
 test("@V1-A20 Escape closes the live inspector and returns focus to its opener", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  const opener = section.getByRole("button", { name: names["P-12"], exact: true });
+  const opener = siteRow(page, "P-12");
   await opener.click();
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();

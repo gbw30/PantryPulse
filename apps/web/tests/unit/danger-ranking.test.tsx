@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DangerRanking, DangerRankingSection } from "@/components/overview/danger-ranking";
 import { DangerLegend } from "@/components/overview/risk-legend";
+import { rowSubtitle } from "@/components/overview/site-rows";
 import { networkApi } from "@/lib/network-api";
 import { example } from "./contract-examples";
 
@@ -28,16 +29,17 @@ function retail() {
   return ranking;
 }
 
-const item = (locationId: string) => screen.getByRole("listitem", { name: new RegExp(`^${locationId}\\b`) });
+// W5A-05: the list view is SiteListPanel (its rows: site-rows.test.ts, atlas-list.spec.ts); DangerRanking is the table.
+const tableRows = () => within(screen.getByRole("table", { name: /Danger ranking/ })).getAllByRole("row").slice(1);
+const item = (locationId: string) => tableRows().find((tr) => within(tr).getAllByRole("cell")[0].textContent === locationId)!;
 
 it("ranked rows show driving product and its units", () => {
   render(<DangerRanking ranking={pantry} />);
-  const items = within(screen.getByRole("list", { name: "Locations by danger" })).getAllByRole("listitem");
-  expect(items.map((li) => li.getAttribute("aria-label")?.split(",")[0])).toEqual(pantry.rows.map((r) => r.location_id));
+  expect(tableRows().map((tr) => within(tr).getAllByRole("cell")[0].textContent)).toEqual(pantry.rows.map((r) => r.location_id));
   expect(item("P-12")).toHaveTextContent("WATER-24");
   expect(item("P-12")).toHaveTextContent("55 cases projected unmet");
   expect(item("P-12")).toHaveTextContent("62% of 7-day demand projected unmet");
-  expect(item("P-12")).toHaveTextContent("first deficit Nov 8");
+  expect(item("P-12")).toHaveTextContent("Nov 8");
   expect(item("P-07")).toHaveTextContent("4 bags projected unmet");
 });
 
@@ -70,7 +72,7 @@ it("retail shows the higher of unmet share and expiry share with its reason", ()
 });
 
 it("the table alternative lists the same rows in the same order", () => {
-  render(<DangerRanking ranking={pantry} view="table" />);
+  render(<DangerRanking ranking={pantry} />);
   const rows = within(screen.getByRole("table", { name: /Danger ranking/ })).getAllByRole("row").slice(1);
   expect(rows.map((r) => within(r).getAllByRole("cell")[0].textContent)).toEqual(pantry.rows.map((r) => r.location_id));
   expect(rows[0]).toHaveTextContent("High danger");
@@ -119,7 +121,7 @@ it("with no forecast yet, the presenter runs one from the ranking and the rankin
   expect(await screen.findByText("Run a forecast for this network to rank its locations by danger.")).toBeVisible();
   expect(networkApi.danger).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Run forecast" }));
-  expect(await screen.findByRole("list", { name: "Locations by danger" })).toBeVisible();
+  expect(await screen.findByRole("region", { name: "Sites" })).toBeVisible();
   expect(networkApi.submitForecast).toHaveBeenCalledWith(retailNetwork.id, { dataset_version_id: published.dataset_version_id });
   expect(networkApi.danger).toHaveBeenCalledWith(retailNetwork.id, pantry.forecast_run_id);
   expect(screen.getByText("Forecast finished. The views below use the new run.")).toBeVisible();
@@ -137,11 +139,8 @@ it("an expiry-driven Retail row says first expiry, never deficit, in the list an
   const ranking = retail();
   const expiry = { ...ranking.rows[0], first_deficit_date: "2026-11-08" };
   ranking.rows[0] = expiry;
-  const { unmount } = render(<DangerRanking ranking={ranking} />);
-  expect(item("P-12")).toHaveTextContent("first expiry Nov 8");
-  expect(item("P-12")).not.toHaveTextContent(/deficit/i);
-  unmount();
-  render(<DangerRanking ranking={ranking} view="table" />);
+  expect(rowSubtitle(expiry)).toBe("YOGURT-6 · 30 trays expiring by Nov 8"); // the list row
+  render(<DangerRanking ranking={ranking} />);
   const table = screen.getByRole("table", { name: /Danger ranking/ });
   expect(table).not.toHaveTextContent(/deficit/i);
   expect(within(table).getAllByRole("row")[1]).toHaveTextContent("Nov 8");
@@ -150,13 +149,9 @@ it("an expiry-driven Retail row says first expiry, never deficit, in the list an
 it("a distribution centre's Retail row says a DC has no sales, so stock it doesn't send counts as expiring", () => {
   const note = "A DC has no sales; stock it doesn't send out counts as expiring";
   const role = (id: string) => (id === "P-12" ? "distribution_center" as const : "store" as const);
-  const { unmount } = render(<DangerRanking ranking={retail()} role={role} />);
+  render(<DangerRanking ranking={retail()} role={role} />);
   expect(item("P-12")).toHaveTextContent(note);
   expect(item("P-07")).not.toHaveTextContent(note);
-  unmount();
-  render(<DangerRanking ranking={retail()} role={role} view="table" />);
-  const rows = within(screen.getByRole("table", { name: /Danger ranking/ })).getAllByRole("row").slice(1);
-  expect(rows[0]).toHaveTextContent(note);
 });
 
 // W5-UI04 (V1-A08): a row built from sales says so; demand and unknown (null) bases say nothing.
@@ -168,18 +163,10 @@ function withBasis() {
   return ranking;
 }
 
-it("a row whose basis is sales says it undercounts demand; demand and null rows say nothing (W5-UI04)", () => {
+it("the table carries the sales basis on that row only; demand and null rows say nothing (W5-UI04)", () => {
   const ranking = withBasis();
   render(<DangerRanking ranking={ranking} />);
   expect(item(ranking.rows[0].location_id)).toHaveTextContent(SALES);
   expect(item(ranking.rows[1].location_id)).not.toHaveTextContent(/Basis:/);
   expect(screen.getAllByText(SALES, { exact: false })).toHaveLength(1);
-});
-
-it("the table view carries the same sales basis on that row only (W5-UI04)", () => {
-  const ranking = withBasis();
-  render(<DangerRanking ranking={ranking} view="table" />);
-  const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-  expect(rows[0]).toHaveTextContent(SALES);
-  expect(rows[1]).not.toHaveTextContent(/Basis:/);
 });

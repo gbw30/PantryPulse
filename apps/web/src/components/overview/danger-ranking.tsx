@@ -13,6 +13,8 @@ import { formatUnits } from "@/lib/units";
 import { LocationInspector } from "./location-inspector";
 import { AtlasMap, type MapSite } from "./atlas-map";
 import { DANGER_BANDS, DangerBandGlyph, DangerLegend } from "./risk-legend";
+import { SiteListPanel } from "./site-list-panel";
+import { arrangeSites, buildSiteRows } from "./site-rows";
 
 type Ranking = Schema["DangerRanking"];
 type Row = Schema["DangerRow"];
@@ -30,8 +32,6 @@ const unitsText = (row: Row) => `${formatUnits(row.driving_units, row.unit)} ${r
 const retailReason = (row: Row) => row.reason === "expiry"
   ? "Reason: stock expiring unsold (higher than the unmet-sales share)"
   : "Reason: lost sales (higher than the expiring-stock share)";
-// A Retail expiry row's first_deficit_date is the first day stock expires unsold (services/danger/ranking.py).
-const firstDayText = (row: Row) => `${row.reason === "expiry" ? "first expiry" : "first deficit"} ${shortDate(row.first_deficit_date!)}`;
 // W5-UI04 (V1-A08): a row built from sales history says so; demand and unknown bases say nothing.
 const basisText = (row: Row) => (row.basis === "sales" ? `Basis: ${SALES_LABEL}` : null);
 // W3 §10: a DC sells nothing, so any stock it doesn't send out is projected to expire unsold.
@@ -42,7 +42,6 @@ type View = "list" | "table";
 
 type RankingProps = {
   ranking: Ranking;
-  view?: View;
   /** "Archer Road Pantry (P-12)" once the location list has loaded; the bare ID until then. */
   label?: (locationId: string) => string;
   /** Opens the site inspector; absent for a location the list doesn't know. */
@@ -54,9 +53,9 @@ type RankingProps = {
   showLegend?: boolean;
 };
 
-/** Ranked locations with a band (text + shape), the driving product in its own unit, and a table view. */
-export function DangerRanking({ ranking, view: initialView = "list", label = (id) => id, onSelect, canSelect = () => true, role = () => undefined, showLegend = true }: RankingProps) {
-  const [view, setView] = useState<View>(initialView);
+/** The ranking's table view: band (text + shape), score, the driving product in its own unit and the first day. The
+ *  list view is `SiteListPanel` (W5A-05). */
+export function DangerRanking({ ranking, label = (id) => id, onSelect, canSelect = () => true, role = () => undefined, showLegend = true }: RankingProps) {
   const rows = [...ranking.rows].sort((a, b) => a.rank - b.rank);
   const retail = ranking.mode === "RETAIL";
   const why = (row: Row) => <>{retailReason(row)}{role(row.location_id) === "distribution_center" && <>. {DC_NOTE}.</>}</>;
@@ -65,40 +64,7 @@ export function DangerRanking({ ranking, view: initialView = "list", label = (id
     : <span className={className}>{label(id)}</span>;
   return (
     <div className="grid gap-3">
-      {/* The legend wraps beside the view toggle instead of pushing it onto a row of its own (first view, W4-03 #5); at lg the
-          toggle sits in the section's heading row (the section is its positioning box), so ranks #1–#3 start higher. */}
-      <div className="flex flex-wrap items-start justify-between gap-3 lg:contents">
-        {showLegend && <div className="min-w-0 flex-1 basis-[28rem]"><DangerLegend mode={ranking.mode} /></div>}
-        <div className="ml-auto flex shrink-0 gap-1 lg:absolute lg:top-4 lg:right-4" role="group" aria-label="Ranking view">
-          {(["list", "table"] as const).map((v) => (
-            <Button key={v} variant={view === v ? "secondary" : "ghost"} size="sm" aria-pressed={view === v} onClick={() => setView(v)} className="max-md:h-11">
-              {v === "list" ? "List" : "Table"}
-            </Button>
-          ))}
-        </div>
-      </div>
-      {view === "list" ? (
-        <ol aria-label="Locations by danger" className="grid gap-2">
-          {rows.map((row) => (
-            <li key={row.location_id} aria-label={`${label(row.location_id)}, rank ${row.rank}, ${BAND_LABEL[row.band]}`}
-              className={cn("grid gap-1 rounded-lg border bg-card px-3 py-2 text-sm", row.band === "high" ? "border-pp-danger/50" : "border-border")}>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="tabular-nums text-muted-foreground">#{row.rank}</span>
-                {name(row.location_id, "font-semibold")}
-                <span className="inline-flex items-center gap-1.5"><DangerBandGlyph band={row.band} /><span>{BAND_LABEL[row.band]}</span></span>
-                <span>{scoreText(row, ranking.mode)}</span>
-              </div>
-              <p className="text-muted-foreground">
-                Driving product <span className="font-medium text-foreground">{row.driving_product_id}</span>: {unitsText(row)}
-                {row.first_deficit_date && <> · {firstDayText(row)}</>}
-                {basisText(row) && <span className="text-xs"> · {basisText(row)}</span>}
-                {/* On the same line where it fits, so three ranks stay in the first view (W4-03 #5). */}
-                {retail && <span className="text-xs"> · {why(row)}</span>}
-              </p>
-            </li>
-          ))}
-        </ol>
-      ) : (
+      {showLegend && <DangerLegend mode={ranking.mode} />}
         <div className="overflow-x-auto rounded-lg border border-border" role="group" aria-label="Scrollable danger ranking table" tabIndex={0}>
           <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
             <caption className="px-3 py-2 text-left font-medium">Danger ranking ({rows.length} locations)</caption>
@@ -120,7 +86,6 @@ export function DangerRanking({ ranking, view: initialView = "list", label = (id
             </tbody>
           </table>
         </div>
-      )}
     </div>
   );
 }
@@ -176,6 +141,8 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
   const [places, setPlaces] = useState<Places>({ status: "loading" });
   const [attempt, setAttempt] = useState({ ranking: 0, places: 0 });
   const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<View>("list");
+  const [query, setQuery] = useState("");
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
     let active = true;
@@ -200,13 +167,22 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
   const bands = new Map(load.status === "ready" ? load.ranking.rows.map((r) => [r.location_id, r.band]) : []);
   const unplaced = locations.filter((l) => l.latitude === null || l.longitude === null);
   const mapped = locations.length > unplaced.length;
+  // An empty ranking shows its message instead of a list or table (never an all-clear).
+  const ranked = load.status === "ready" && load.ranking.rows.length > 0 ? load.ranking : null;
+  const rows = ranked ? buildSiteRows({ locations, ranking: ranked.rows, hasForecast: true }) : [];
+  const reasons = new Map(rows.map((r) => [r.locationId, r.subtitle]));
+  const listView = view === "list" && ranked !== null;
+  // The list's search dims the sites it leaves out on the map; the table has no search.
+  const shown = listView && query.trim() ? new Set(Object.values(arrangeSites(rows, { sort: "danger", query })).flat().map((r) => r.locationId)) : null;
+  const dimmedIds = shown ? new Set(locations.map((l) => l.location_id).filter((id) => !shown.has(id))) : undefined;
   const sites: MapSite[] = locations.map((l) => ({
     locationId: l.location_id, name: label(l.location_id), role: l.role, band: bands.get(l.location_id) ?? null,
     lat: l.latitude === null ? null : Number(l.latitude), lon: l.longitude === null ? null : Number(l.longitude),
+    notRankedReason: ranked && !bands.has(l.location_id) ? reasons.get(l.location_id) : undefined,
   }));
-  // With a map, the legend sits in the empty column beside it on desktop, so ranks #1–#3 stay in the first view for a
-  // presenter's Retail network too (W5 v1-after evidence); below lg that column stacks under the map.
-  const legendMode = mapped && load.status === "ready" && load.ranking.rows.length > 0 ? load.ranking.mode : null;
+  // With a map, the legend sits in the empty column beside it on desktop (W5 v1-after evidence); below lg that column
+  // stacks under the map. Without one it sits above the list or table.
+  const legendMode = mapped && ranked ? ranked.mode : null;
   const location = selected ? byId.get(selected) : undefined;
   const select = (id: string, element: HTMLElement) => { opener.current = element; setSelected(id); };
   const close = () => { setSelected(null); opener.current?.focus(); };
@@ -221,18 +197,6 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
             <Button variant="outline" size="sm" onClick={() => { setPlaces({ status: "loading" }); setAttempt((a) => ({ ...a, places: a.places + 1 })); }}>Retry</Button>
           </div>
         )}
-        {mapped && (
-          // Desktop: the capped map leaves room beside it for its caption and legend, top-aligned with it, so the ranking
-          // starts higher (W4-03 #5); with the inspector open they stack under the map. W5A-08 rebuilds this frame.
-          <div className={cn("grid gap-1", !location && "lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-x-4")}>
-            <AtlasMap label={`Map of ${network.name}`} sites={sites} selectedId={selected} onSelect={select} routes={[]} showAllRoutes={false} animateRoutes={false}
-              className="border border-border lg:h-[clamp(8rem,calc(100svh-37rem),22rem)] lg:w-auto lg:max-w-full" />
-            <div className="grid content-start gap-2">
-              <p className="text-xs text-muted-foreground">Placed from each location&apos;s coordinates on an equal-area projection, over bundled US state and county lines. A square marks a location that is not ranked.</p>
-              {legendMode && <DangerLegend mode={legendMode} />}
-            </div>
-          </div>
-        )}
         {load.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading the danger ranking…</p>}
         {load.status === "error" && (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
@@ -240,22 +204,52 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
             <Button variant="outline" size="sm" onClick={() => { setLoad({ status: "loading" }); setAttempt((a) => ({ ...a, ranking: a.ranking + 1 })); }}>Retry</Button>
           </div>
         )}
-        {load.status === "ready" && (
-          load.ranking.rows.length === 0
-            ? <p className="text-sm">{load.ranking.mode === "RETAIL"
-              // Any location with a 7-day target above zero gets a row, even at 0% (ranking.py), so an empty ranking means
-              // nothing could be scored, never an all-clear (W4-03 #4, D1).
-              ? "No location could be ranked: none has forecast sales above zero for the next 7 days, and no stock expiry could be projected."
-              : "No location could be ranked: none has forecast demand above zero for the next 7 days."}</p>
-            : <DangerRanking ranking={load.ranking} label={label} onSelect={select} canSelect={(id) => byId.has(id)} role={(id) => byId.get(id)?.role} showLegend={!legendMode} />
+        {load.status === "ready" && !ranked && (
+          <p className="text-sm">{load.ranking.mode === "RETAIL"
+            // Any location with a 7-day target above zero gets a row, even at 0% (ranking.py), so an empty ranking means
+            // nothing could be scored, never an all-clear (W4-03 #4, D1).
+            ? "No location could be ranked: none has forecast sales above zero for the next 7 days, and no stock expiry could be projected."
+            : "No location could be ranked: none has forecast demand above zero for the next 7 days."}</p>
         )}
-        {/* After the ranking, so the column beside the map holds only its caption and legend and ranks #1–#3 stay in the first view. */}
-        {unplaced.length > 0 && (
-          <div className="grid gap-1 text-xs">
-            <p id="unplaced-heading" className="font-medium">Not on the map (no coordinates)</p>
-            <ul aria-labelledby="unplaced-heading" className="flex flex-wrap gap-x-3 gap-y-1">{unplaced.map((l) => <li key={l.location_id}>{label(l.location_id)}</li>)}</ul>
+        {ranked && (
+          // At lg the toggle sits in the section's heading row (the section is its positioning box).
+          <div className="flex lg:contents">
+            <div className="ml-auto flex shrink-0 gap-1 lg:absolute lg:top-4 lg:right-4" role="group" aria-label="Ranking view">
+              {(["list", "table"] as const).map((v) => (
+                <Button key={v} variant={view === v ? "secondary" : "ghost"} size="sm" aria-pressed={view === v} onClick={() => setView(v)} className="max-md:h-11">
+                  {v === "list" ? "List" : "Table"}
+                </Button>
+              ))}
+            </div>
           </div>
         )}
+        {ranked && !legendMode && <DangerLegend mode={ranked.mode} />}
+        {/* List view: the site list beside the map (below lg, the list first). W5A-08 rebuilds this frame. */}
+        <div className={cn("grid min-w-0 gap-4", listView && (location ? "xl:grid-cols-[20rem_minmax(0,1fr)]" : "lg:grid-cols-[20rem_minmax(0,1fr)]"), "items-start")}>
+          {listView && <SiteListPanel rows={rows} query={query} onQueryChange={setQuery} selectedId={selected} onSelect={select} canSelect={(id) => byId.has(id)} />}
+          <div className="grid min-w-0 content-start gap-3">
+            {mapped && (
+              // Desktop: the capped map leaves room beside it for its caption and legend, top-aligned with it; with the
+              // inspector open they stack under the map.
+              <div className={cn("grid gap-1", !location && "lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-x-4")}>
+                <AtlasMap label={`Map of ${network.name}`} sites={sites} selectedId={selected} onSelect={select} routes={[]} showAllRoutes={false} animateRoutes={false}
+                  dimmedIds={dimmedIds} className="border border-border lg:h-[clamp(8rem,calc(100svh-37rem),22rem)] lg:w-auto lg:max-w-full" />
+                <div className="grid content-start gap-2">
+                  <p className="text-xs text-muted-foreground">Placed from each location&apos;s coordinates on an equal-area projection, over bundled US state and county lines. A square marks a location that is not ranked.</p>
+                  {legendMode && <DangerLegend mode={legendMode} />}
+                </div>
+              </div>
+            )}
+            {ranked && !listView && <DangerRanking ranking={ranked} label={label} onSelect={select} canSelect={(id) => byId.has(id)} role={(id) => byId.get(id)?.role} showLegend={false} />}
+            {/* The list's rows say "Not on the map"; the table names them here. */}
+            {!listView && unplaced.length > 0 && (
+              <div className="grid gap-1 text-xs">
+                <p id="unplaced-heading" className="font-medium">Not on the map (no coordinates)</p>
+                <ul aria-labelledby="unplaced-heading" className="flex flex-wrap gap-x-3 gap-y-1">{unplaced.map((l) => <li key={l.location_id}>{label(l.location_id)}</li>)}</ul>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
       {location && <LocationInspector key={location.location_id} network={network} forecastRunId={forecastRunId} location={location} onClose={close}
         drivingProductId={load.status === "ready" ? load.ranking.rows.find((r) => r.location_id === location.location_id)?.driving_product_id : undefined} />}
