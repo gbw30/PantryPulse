@@ -55,6 +55,47 @@ Status values: `todo`, `in progress`, `done`, `blocked (<reason or CR id>)`.
 - The header is 118 px at 1280 and 1440, and 162 px at 1024 where the menu wraps. The fixture overview is 887 px tall, so at 1440×900 the page now scrolls 105 px (43 px before). `overview-layout.spec.ts:259` compared viewport positions across that scroll; it now scrolls to the top before the reset check. `network-atlas.tsx:385` still assumes a 3.5rem header (W5A-03 rewrites it).
 - Pages render their own `<header>` inside main, so tests should find the shell header with `getByRole("banner")`, not `locator("header")`.
 
+## Lead carry-forward (2026-11-16, restored after a machine restart)
+
+Review notes and open items the stage 2 tasks must honour. The stage 1 reviews were at `79340af` and `90741e7`.
+
+- **Permissions:** Gabriel revoked the overnight grant. Push, PR and merge each need his approval again.
+- **Builders** run in their own harness worktree.
+  - Each one runs `git switch -c <task> <base>`, copies `.env.lane`, `apps/api/.env` and `apps/web/.env.local`, and runs `npm ci`.
+  - The lead fast-forwards `lane/w5a-web` to their commit.
+  - Use a free `PLAYWRIGHT_PORT`, for example 3017.
+- **W5A-06** is the WIP commit `2ed9eb5` on branch `w5a-06` (worktree `.claude/worktrees/agent-a4f43d65b0ba067ac`); it is not on the lane.
+  - In the mocked suite, 206 passed, 4 failed and 22 were skipped. The `v1-motion` atlas case is flaky under load; it passed alone twice.
+  - `import-upload.spec.ts:18`, `import-upload.spec.ts:47` and `presenter-session.spec.ts:29` fail every time: a timeout waiting for a button on `/import`, with the Next dev "issues" badge showing. Not yet checked at `bbda1dd`.
+  - The new `decisions-view` "remembers the comparison" test was written after the code (never seen red).
+- **W5A-07** must restore the route-flow pause control ("Pause link animation", `aria-pressed`) and its tests. `v1-motion.spec.ts:82,86` still exempts `pp-supply-flow`, and `atlas-motion.ts` and `supply-flow.css` are imported by nothing until then (verifier N2).
+- **W5A-08:**
+  - **Duplicate picker:** with the mobile drawer open on the no-network Overview, the drawer's picker duplicates the page's picker ids (`overview-states.tsx:36` + `app-sidebar.tsx:54`; verifier A).
+  - **Table view:** decide the ranking Table view with Gabriel. The approved design replaces `DangerRankingSection`, and removing a feature needs his OK.
+  - **First-view height:** at 1280×720 the new rows must still show ranks #1–#3 in the first view.
+- **Map limits (W5A-04b):** two sites at exactly the same point never split (their cluster stops at maximum zoom), so the list is the way to reach them. The counties data is a lazy 842 KB chunk (256 KB gzip).
+- **List (W5A-05):** rows dropped the score, Retail reason, DC note and sales basis (L2 one-line rows). The Table view keeps them. The W5A-06 panel restores the DC note and the basis. The `atlas-ranking.spec.ts` fixture now makes ranks #1–#3 high.
+- **Top bar (W5A-03c):** at 1280 the presenter row has about 1 px to spare under a classic 17 px Windows scrollbar. The visitor's menu row wraps to 2 lines at 1024; that is not a regression.
+- **Not swept, Gabriel to decide:**
+  - the boxed page panels (ux-critic stage 1 finding 1);
+  - spec §4.11 "sample networks one click away": the web app has no sample-network loader, since samples come only from the install seed;
+  - removing the leftover `.claude/worktrees/agent-*` worktrees and their branches.
+- **Problems from before this lane** (ux-critic stage 1; not fixed here):
+  - every ranked sample site is "High";
+  - print at 390 overflows on the scenario hash;
+  - the 390 inspector opens far below the tapped row;
+  - inspector day labels wrap at 390;
+  - the Settings routes table has no scroll hint;
+  - Decisions shows a 2-day plan beside a 7-day effect;
+  - Data Explorer is 48 cards with no summary.
+- **Plan wording (verifier N5):** W5A-L01 says "population ≥ 100,000", but `pop` is Natural Earth's `pop_max` (metro). Fix that line at PR 2.
+- **Stage 2 gate:**
+  - the full gate with `PP19_TEST_SCHEMA_ISOLATION=1`, plus `pytest -rs` counts;
+  - a production build and connected re-capture into `v1-w5a-overview/`;
+  - the connected `v1-a11y`, `v1-full-journey` and `v1-connected-import` specs;
+  - the verifier and the ux-critic;
+  - then PR 2, with Gabriel's approval.
+
 ## Change requests
 
 ### CR-`<lane>`-1 — `<title>`
