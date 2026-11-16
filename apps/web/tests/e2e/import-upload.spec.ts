@@ -3,9 +3,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { REQUIRED, csv, doneStatus, failedStatus, mockImport } from "./v1-import-mocks";
 import { example, type Call } from "./v1-mocks";
-import { hideNextDevOverlay } from "./dev-overlay";
-
-test.beforeEach(({ page }) => hideNextDevOverlay(page));
 
 // Mocked against packages/contracts/examples/v1 (TemplateCatalog, ImportCreated, ImportFile,
 // ImportAccepted, ImportStatus, NetworkList, Network): proves UI behavior, not the connected app.

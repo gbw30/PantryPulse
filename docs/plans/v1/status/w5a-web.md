@@ -71,8 +71,8 @@ Review notes and open items the stage 2 tasks must honour. The stage 1 reviews w
   - The new `decisions-view` "remembers the comparison" test was written after the code (never seen red).
 - **W5A-07** must restore the route-flow pause control ("Pause link animation", `aria-pressed`) and its tests. `v1-motion.spec.ts:82,86` still exempts `pp-supply-flow`, and `atlas-motion.ts` and `supply-flow.css` are imported by nothing until then (verifier N2).
 - **W5A-08:**
+  - **Table view, decided by Gabriel on 2026-11-16: keep it as a toggle.** A "List | Table" switch in the list header. Table swaps the list and map area for the existing full ranking table (score, Retail reason, DC note, sales basis); choosing a site name there opens its panel. The table and its tests carry over.
   - **Duplicate picker:** with the mobile drawer open on the no-network Overview, the drawer's picker duplicates the page's picker ids (`overview-states.tsx:36` + `app-sidebar.tsx:54`; verifier A).
-  - **Table view:** decide the ranking Table view with Gabriel. The approved design replaces `DangerRankingSection`, and removing a feature needs his OK.
   - **First-view height:** at 1280×720 the new rows must still show ranks #1–#3 in the first view.
 - **Map limits (W5A-04b):** two sites at exactly the same point never split (their cluster stops at maximum zoom), so the list is the way to reach them. The counties data is a lazy 842 KB chunk (256 KB gzip).
 - **List (W5A-05):** rows dropped the score, Retail reason, DC note and sales basis (L2 one-line rows). The Table view keeps them. The W5A-06 panel restores the DC note and the basis. The `atlas-ranking.spec.ts` fixture now makes ranks #1–#3 high.
@@ -104,7 +104,10 @@ Review notes and open items the stage 2 tasks must honour. The stage 1 reviews w
 - **Exact change:** upgrade `next` past the advisory that npm's bulk advisory API reports for 16.4.3. The lead picks the version and checks it.
 - **Why:** the `next dev` overlay reports "Next.js 16.4.3 is affected by a known security vulnerability". Its badge covered controls in 3 mocked e2e tests at `w5a-06b` and `bbda1dd`, and `next dev` sometimes exits on the upgrade nudge (W5A-06 row, Gotchas). `tests/e2e/dev-overlay.ts` is a per-spec workaround only.
 - **Unblocks:** dropping `hideNextDevOverlay`; stable dev-server e2e runs
-- **Status:** open
+- **Status:** approved (Gabriel, 2026-11-16).
+  - **The advisory:** GHSA-mfr8-8qww-v76h, moderate: information disclosure across root params when a `'use cache'` function is called through `unstable_cache()`. It affects `>=16.3.0 <=16.4.4`.
+  - **Exposure:** PantryPulse uses neither feature (grep of `apps/web/src`), so it was not exposed.
+  - **The change:** the lead bumped `next` and `eslint-config-next` to 16.4.6, the npm audit fix. The lockfile moves only the 12 `next`/`@next/*`/`eslint-config-next` packages. The lead also removed `tests/e2e/dev-overlay.ts` and its two uses, since hiding the dev overlay could also hide a real runtime error.
 
 ### CR-`<lane>`-1 — `<title>`
 - **File(s):** `<lead-only or out-of-lane path>`
