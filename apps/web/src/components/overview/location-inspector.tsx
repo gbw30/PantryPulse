@@ -6,8 +6,8 @@ import { SALES_LABEL } from "@/components/data-explorer/trust-panel";
 import { networkApi, type Network } from "@/lib/network-api";
 import { ApiError, type Schema } from "@/lib/planning-api";
 import { formatUnits, pluralize } from "@/lib/units";
-import type { Location } from "./location-map";
 
+type Location = Schema["LocationSummary"];
 type Product = Schema["LocationProjection"]["products"][number];
 type Load = { status: "loading" } | { status: "error"; code: string } | { status: "ready"; projection: Schema["LocationProjection"] };
 type Props = { network: Network; forecastRunId: string; location: Location; onClose: () => void; /** The ranking row's driving product, listed first. */ drivingProductId?: string };

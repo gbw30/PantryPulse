@@ -24,10 +24,31 @@ export function loadBasemap(): Promise<Basemap> {
   return loading;
 }
 
-// At k = 1 only places of a million or more are named; the bar falls with zoomed-in area (k²).
-const POP_AT_K1 = 1_000_000;
+export type Box = { left: number; top: number; right: number; bottom: number };
+export type CityLabel = { city: City; x: number; y: number; box: Box };
 
-/** City names to show at zoom `k` (1 = the fitted view), largest first. Zooming in only adds names. */
-export function citiesForZoom(cities: City[], k: number): City[] {
-  return cities.filter((c) => c.pop * k * k >= POP_AT_K1).sort((a, b) => b.pop - a.pop);
+// An 11 px italic name, centred on its place: a width estimate from its length, no DOM measuring.
+const CHAR_PX = 6.2;
+const LABEL_PX = 14;
+const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+/**
+ * The names to draw in a view of `size`: the largest places whose name fits inside it, largest first, at most `max`.
+ * A name never covers a marker box (markers win) or a larger place's name. The view, not an absolute zoom, decides,
+ * so a metro-scale fit names its own towns and a national one names the biggest cities.
+ */
+export function cityLabels(cities: City[], at: (city: City) => [number, number] | null, size: { width: number; height: number }, markers: Box[], max = 12): CityLabel[] {
+  const shown: CityLabel[] = [];
+  for (const city of [...cities].sort((a, b) => b.pop - a.pop)) {
+    if (shown.length >= max) break;
+    const point = at(city);
+    if (!point) continue;
+    const [x, y] = point;
+    const half = (city.name.length * CHAR_PX + 4) / 2;
+    const box = { left: x - half, top: y - LABEL_PX / 2, right: x + half, bottom: y + LABEL_PX / 2 };
+    if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height) continue;
+    if (markers.some((m) => overlaps(m, box)) || shown.some((l) => overlaps(l.box, box))) continue;
+    shown.push({ city, x, y, box });
+  }
+  return shown;
 }

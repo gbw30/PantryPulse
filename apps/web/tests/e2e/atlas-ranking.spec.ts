@@ -64,13 +64,15 @@ test("@V1-A13 selecting a row opens the site inspector", async ({ page }) => {
 test("@V1-A13 locations are placed by their coordinates, and one without coordinates is listed, not guessed", async ({ page }) => {
   await open(page);
   const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  const map = section.getByRole("group", { name: `Map of ${network.name}` });
-  await expect(map.getByRole("button")).toHaveCount(2);
+  const map = section.getByRole("region", { name: `Map of ${network.name}` });
+  // Every placed location is a marker named "<site>, <band>"; the map's other buttons are its controls.
+  await expect(map.getByRole("button", { name: /, (not ranked|\w+ danger)$/ })).toHaveCount(2);
   const hub = (await map.getByRole("button", { name: `${names["H-1"]}, not ranked` }).boundingBox())!;
   const east = (await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).boundingBox())!;
   expect(hub.x).toBeLessThan(east.x);
   expect(hub.y).toBeGreaterThan(east.y);
   await expect(section.getByRole("list", { name: "Not on the map (no coordinates)" })).toHaveText(names["P-12"]);
+  await expect(map.getByText("1 not on the map (no coordinates)")).toBeVisible();
   await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).click();
   const inspector = page.getByRole("region", { name: "Site inspector · Eastside Pantry" });
   await expect(inspector.getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
@@ -140,7 +142,7 @@ for (const [width, height, mode] of [[1440, 900, "PANTRY"], [1280, 720, "PANTRY"
       expect(box.y + box.height, `rank #${i + 1} ends 24 px inside the first view`).toBeLessThanOrEqual(height - 24);
     }
     // The column beside the map (caption, then legend) starts at the map's top, not at its bottom.
-    const map = (await page.getByRole("group", { name: /^Map of / }).boundingBox())!;
+    const map = (await page.getByRole("region", { name: /^Map of / }).boundingBox())!;
     const caption = (await page.getByText(/^Placed from each location/).boundingBox())!;
     expect(Math.abs(caption.y - map.y), "caption and legend top-aligned with the map").toBeLessThanOrEqual(8);
   });
@@ -182,7 +184,7 @@ test("@V1-A20 Run forecast sits outside the ranking, labeled for presenters", as
 
 test("@V1-A20 a focused map marker shows its site name", async ({ page }) => {
   await open(page);
-  const map = page.getByRole("group", { name: `Map of ${network.name}` });
+  const map = page.getByRole("region", { name: `Map of ${network.name}` });
   const marker = map.getByRole("button", { name: `${names["P-07"]}, Low danger` });
   const name = map.getByText(names["P-07"], { exact: true });
   await expect(name).toBeHidden();
@@ -202,7 +204,7 @@ test("@V1-A20 Escape closes the live inspector and returns focus to its opener",
   await expect(inspector).toHaveCount(0);
   await expect(opener).toBeFocused();
 
-  const marker = page.getByRole("group", { name: `Map of ${network.name}` }).getByRole("button", { name: `${names["P-07"]}, Low danger` });
+  const marker = page.getByRole("region", { name: `Map of ${network.name}` }).getByRole("button", { name: `${names["P-07"]}, Low danger` });
   await marker.click();
   await expect(page.getByRole("region", { name: "Site inspector · Eastside Pantry" })).toBeVisible();
   await page.keyboard.press("Escape");

@@ -11,7 +11,7 @@ import { ApiError, type Schema } from "@/lib/planning-api";
 import { cn } from "@/lib/utils";
 import { formatUnits } from "@/lib/units";
 import { LocationInspector } from "./location-inspector";
-import { LocationMap, placeLocations } from "./location-map";
+import { AtlasMap, type MapSite } from "./atlas-map";
 import { DANGER_BANDS, DangerBandGlyph, DangerLegend } from "./risk-legend";
 
 type Ranking = Schema["DangerRanking"];
@@ -198,10 +198,15 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
   const byId = new Map(locations.map((l) => [l.location_id, l]));
   const label = (id: string) => { const l = byId.get(id); return l ? `${l.name} (${id})` : id; };
   const bands = new Map(load.status === "ready" ? load.ranking.rows.map((r) => [r.location_id, r.band]) : []);
-  const { placed, unplaced } = placeLocations(locations);
+  const unplaced = locations.filter((l) => l.latitude === null || l.longitude === null);
+  const mapped = locations.length > unplaced.length;
+  const sites: MapSite[] = locations.map((l) => ({
+    locationId: l.location_id, name: label(l.location_id), role: l.role, band: bands.get(l.location_id) ?? null,
+    lat: l.latitude === null ? null : Number(l.latitude), lon: l.longitude === null ? null : Number(l.longitude),
+  }));
   // With a map, the legend sits in the empty column beside it on desktop, so ranks #1–#3 stay in the first view for a
   // presenter's Retail network too (W5 v1-after evidence); below lg that column stacks under the map.
-  const legendMode = placed.length > 0 && load.status === "ready" && load.ranking.rows.length > 0 ? load.ranking.mode : null;
+  const legendMode = mapped && load.status === "ready" && load.ranking.rows.length > 0 ? load.ranking.mode : null;
   const location = selected ? byId.get(selected) : undefined;
   const select = (id: string, element: HTMLElement) => { opener.current = element; setSelected(id); };
   const close = () => { setSelected(null); opener.current?.focus(); };
@@ -216,10 +221,17 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
             <Button variant="outline" size="sm" onClick={() => { setPlaces({ status: "loading" }); setAttempt((a) => ({ ...a, places: a.places + 1 })); }}>Retry</Button>
           </div>
         )}
-        {placed.length > 0 && (
-          <LocationMap name={network.name} placed={placed} label={label} bandOf={(id) => bands.get(id) ?? null} onSelect={select} stacked={Boolean(location)}>
-            {legendMode && <DangerLegend mode={legendMode} />}
-          </LocationMap>
+        {mapped && (
+          // Desktop: the capped map leaves room beside it for its caption and legend, top-aligned with it, so the ranking
+          // starts higher (W4-03 #5); with the inspector open they stack under the map. W5A-08 rebuilds this frame.
+          <div className={cn("grid gap-1", !location && "lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-x-4")}>
+            <AtlasMap label={`Map of ${network.name}`} sites={sites} selectedId={selected} onSelect={select} routes={[]} showAllRoutes={false} animateRoutes={false}
+              className="border border-border lg:h-[clamp(8rem,calc(100svh-37rem),22rem)] lg:w-auto lg:max-w-full" />
+            <div className="grid content-start gap-2">
+              <p className="text-xs text-muted-foreground">Placed from each location&apos;s coordinates on an equal-area projection, over bundled US state and county lines. A square marks a location that is not ranked.</p>
+              {legendMode && <DangerLegend mode={legendMode} />}
+            </div>
+          </div>
         )}
         {load.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading the danger ranking…</p>}
         {load.status === "error" && (

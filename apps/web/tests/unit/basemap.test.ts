@@ -1,6 +1,7 @@
 // covers: V1-A13, V1-A20
 import { describe, expect, it, vi } from "vitest";
-import { citiesForZoom, loadBasemap, type City } from "@/components/overview/basemap";
+import { cityLabels, loadBasemap, type City } from "@/components/overview/basemap";
+import { fitSites } from "@/components/overview/map-projection";
 
 describe("loadBasemap", () => {
   it("resolves the states and counties FeatureCollections and the 281 bundled cities without fetching", async () => {
@@ -16,26 +17,27 @@ describe("loadBasemap", () => {
   });
 });
 
-describe("citiesForZoom", () => {
-  const pops = (list: City[]) => list.map((c) => c.pop);
+describe("cityLabels", () => {
+  const VIEW = { width: 400, height: 300 };
+  const city = (name: string, pop: number, x: number, y: number) => ({ c: { name, state: "Ohio", lat: y, lon: x, pop } as City, x, y });
+  const at = (c: City) => [c.lon, c.lat] as [number, number]; // test cities carry their screen point as lon/lat
+  const names = (list: { city: City }[]) => list.map((l) => l.city.name);
 
-  it("returns fewer names at a smaller k, largest first", async () => {
+  it("names the local towns of a metro-scale fit at k = 1 (a population bar would name none)", async () => {
     const { cities } = await loadBasemap();
-    const out = citiesForZoom(cities, 1);
-    const inn = citiesForZoom(cities, 4);
-    expect(out.length).toBeGreaterThan(0);
-    expect(out.length).toBeLessThan(inn.length);
-    expect(pops(out)).toEqual([...pops(out)].sort((a, b) => b - a));
-    expect(pops(inn)).toEqual([...pops(inn)].sort((a, b) => b - a));
-    // Zooming in only adds names; it never swaps one out.
-    expect(inn.slice(0, out.length)).toEqual(out);
+    const { projection } = fitSites([{ locationId: "a", lat: 29.62, lon: -82.40 }, { locationId: "b", lat: 29.70, lon: -82.25 }], VIEW, 24);
+    expect(names(cityLabels(cities, (c) => projection([c.lon, c.lat]), VIEW, []))).toContain("Gainesville");
   });
 
-  it("sorts largest first even when the input is not", () => {
-    const cities: City[] = [
-      { name: "Small", state: "Ohio", lat: 40, lon: -83, pop: 2_000_000 },
-      { name: "Big", state: "Ohio", lat: 41, lon: -81, pop: 9_000_000 },
-    ];
-    expect(citiesForZoom(cities, 1).map((c) => c.name)).toEqual(["Big", "Small"]);
+  it("keeps the largest places inside the view, largest first, capped", () => {
+    const list = [city("Small", 100, 50, 50), city("Big", 900, 200, 150), city("Off", 5000, 500, 150), city("Mid", 400, 200, 250)];
+    expect(names(cityLabels(list.map((l) => l.c), at, VIEW, []))).toEqual(["Big", "Mid", "Small"]);
+    expect(names(cityLabels(list.map((l) => l.c), at, VIEW, [], 2))).toEqual(["Big", "Mid"]);
+  });
+
+  it("drops a name that would cover a marker, and a name that would overlap a larger one", () => {
+    const list = [city("Big", 900, 200, 150), city("Near", 800, 205, 152), city("Covered", 700, 100, 60), city("Free", 600, 300, 250)];
+    const marker = { left: 90, top: 50, right: 110, bottom: 70 };
+    expect(names(cityLabels(list.map((l) => l.c), at, VIEW, [marker]))).toEqual(["Big", "Free"]);
   });
 });
