@@ -71,8 +71,8 @@ Review notes and open items the stage 2 tasks must honour. The stage 1 reviews w
   - The new `decisions-view` "remembers the comparison" test was written after the code (never seen red).
 - **W5A-07** must restore the route-flow pause control ("Pause link animation", `aria-pressed`) and its tests. `v1-motion.spec.ts:82,86` still exempts `pp-supply-flow`, and `atlas-motion.ts` and `supply-flow.css` are imported by nothing until then (verifier N2).
 - **W5A-08:**
+  - **Table view, decided by Gabriel on 2026-11-16: keep it as a toggle.** A "List | Table" switch in the list header. Table swaps the list and map area for the existing full ranking table (score, Retail reason, DC note, sales basis); choosing a site name there opens its panel. The table and its tests carry over.
   - **Duplicate picker:** with the mobile drawer open on the no-network Overview, the drawer's picker duplicates the page's picker ids (`overview-states.tsx:36` + `app-sidebar.tsx:54`; verifier A).
-  - **Table view:** decide the ranking Table view with Gabriel. The approved design replaces `DangerRankingSection`, and removing a feature needs his OK.
   - **First-view height:** at 1280×720 the new rows must still show ranks #1–#3 in the first view.
 - **Map limits (W5A-04b):** two sites at exactly the same point never split (their cluster stops at maximum zoom), so the list is the way to reach them. The counties data is a lazy 842 KB chunk (256 KB gzip).
 - **List (W5A-05):** rows dropped the score, Retail reason, DC note and sales basis (L2 one-line rows). The Table view keeps them. The W5A-06 panel restores the DC note and the basis. The `atlas-ranking.spec.ts` fixture now makes ranks #1–#3 high.
