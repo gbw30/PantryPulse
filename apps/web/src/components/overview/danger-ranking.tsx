@@ -12,7 +12,8 @@ import { ApiError, type Schema } from "@/lib/planning-api";
 import { cn } from "@/lib/utils";
 import { formatUnits } from "@/lib/units";
 import { LocationInspector } from "./location-inspector";
-import { AtlasMap, type MapSite } from "./atlas-map";
+import { AtlasMap, type MapRoute, type MapSite } from "./atlas-map";
+import { useRoutesAnimated } from "./atlas-motion";
 import { DANGER_BANDS, DangerBandGlyph, DangerLegend } from "./risk-legend";
 import { SiteListPanel, readSort, saveSort } from "./site-list-panel";
 import { SitePanel } from "./site-panel";
@@ -101,6 +102,7 @@ function RankingSection({ network, header }: { network: Network; header?: React.
   const { runs, reload } = useForecastRun(network);
   const presenter = usePresenterOptional()?.state === "presenter";
   const forecastRunId = currentRunId(runs);
+  const routes = useRoutes(network);
   return (
     <>
     {/* W4-03 ux-critic #5: "Run forecast" is a presenter tool, not the ranking's main action, so it sits beside the page header. */}
@@ -122,13 +124,33 @@ function RankingSection({ network, header }: { network: Network; header?: React.
       <InboundNote provided={network.inbound_file_provided} />
       <ForecastRunsNote runs={runs} onRetry={reload} none="Run a forecast for this network to rank its locations by danger." />
       {/* A new forecast run starts from loading, with nothing selected. */}
-      {forecastRunId && <RankingBody key={forecastRunId} network={network} forecastRunId={forecastRunId} />}
+      {forecastRunId && <RankingBody key={forecastRunId} network={network} forecastRunId={forecastRunId} routes={routes} />}
     </section>
     </>
   );
 }
 
-function RankingBody({ network, forecastRunId }: { network: Network; forecastRunId: string }) {
+type RouteLoad = { version: string | null } & ({ status: "loading" } | { status: "ready"; routes: MapRoute[] } | { status: "error"; code: string });
+type Routes = RouteLoad & { retry(): void };
+
+/** The network's supply routes, read once per network data version (a forecast run doesn't change them). */
+function useRoutes(network: Network): Routes {
+  const version = network.dataset_version_id ?? null;
+  const [load, setLoad] = useState<RouteLoad>({ version, status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true; // a late answer for an older version or attempt is dropped
+    networkApi.routes(network.id).then(
+      (list) => { if (active) setLoad({ version, status: "ready", routes: list.routes }); },
+      (error: unknown) => { if (active) setLoad({ version, status: "error", code: codeOf(error) }); },
+    );
+    return () => { active = false; };
+  }, [network.id, version, attempt]);
+  const current: RouteLoad = load.version === version ? load : { version, status: "loading" };
+  return { ...current, retry: () => { setLoad({ version, status: "loading" }); setAttempt((a) => a + 1); } };
+}
+
+function RankingBody({ network, forecastRunId, routes }: { network: Network; forecastRunId: string; routes: Routes }) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [places, setPlaces] = useState<Places>({ status: "loading" });
   const [attempt, setAttempt] = useState({ ranking: 0, places: 0 });
@@ -137,6 +159,8 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SiteSort>(readSort); // only ever rendered on the client, after the forecast runs load
   const [details, setDetails] = useState(false);
+  const [allRoutes, setAllRoutes] = useState(false);
+  const animateRoutes = useRoutesAnimated();
   // The row or marker that opened the site, and the button that opened Site details: each takes focus back.
   const opener = useRef<{ id: string; element: HTMLElement } | null>(null);
   const detailsOpener = useRef<HTMLElement | null>(null);
@@ -259,10 +283,17 @@ function RankingBody({ network, forecastRunId }: { network: Network; forecastRun
               // Desktop: the capped map leaves room beside it for its caption and legend, top-aligned with it; with the
               // inspector open they stack under the map.
               <div className={cn("grid gap-1", !inspected && "lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-x-4")}>
-                <AtlasMap label={`Map of ${network.name}`} sites={sites} selectedId={selected} onSelect={select} routes={[]} showAllRoutes={false} animateRoutes={false}
+                <AtlasMap label={`Map of ${network.name}`} sites={sites} selectedId={selected} onSelect={select}
+                  routes={routes.status === "ready" ? routes.routes : []} showAllRoutes={allRoutes} onShowAllRoutesChange={setAllRoutes} animateRoutes={animateRoutes}
                   dimmedIds={dimmedIds} className="border border-border lg:h-[clamp(8rem,calc(100svh-37rem),22rem)] lg:w-auto lg:max-w-full" />
                 <div className="grid content-start gap-2">
-                  <p className="text-xs text-muted-foreground">Placed from each location&apos;s coordinates on an equal-area projection, over bundled US state and county lines. A square marks a location that is not ranked.</p>
+                  <p className="text-xs text-muted-foreground">Placed from each location&apos;s coordinates on an equal-area projection, over bundled US state and county lines. A square marks a location that is not ranked. Pick a site to see its supply routes, labelled with road miles and travel days.</p>
+                  {routes.status === "error" && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      Supply routes unavailable ({words(routes.code)}).
+                      <Button variant="outline" size="sm" onClick={routes.retry}>Retry routes</Button>
+                    </div>
+                  )}
                   {legendMode && <DangerLegend mode={legendMode} />}
                 </div>
               </div>

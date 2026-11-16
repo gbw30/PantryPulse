@@ -6,6 +6,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { SampleBadge, useNetwork } from "@/components/shell/network-switcher";
 import { JOB_ACTIVE, networkApi, type Network } from "@/lib/network-api";
 import { ApiError } from "@/lib/planning-api";
+import { setRoutesAnimated, useRoutesAnimated } from "@/components/overview/atlas-motion";
 import { EnrichmentStatusPanel } from "./enrichment-status";
 import { GoogleFetch } from "./google-fetch";
 import { GoogleKeyForm } from "./google-key-form";
@@ -69,6 +70,8 @@ function SettingsContent() {
         )}
       </section>
 
+      <MapSettings />
+
       {!network ? (
         <p className="text-sm text-muted-foreground">Choose a network in the menu, or import one, to see its locations and routes.</p>
       ) : (
@@ -76,6 +79,24 @@ function SettingsContent() {
         <NetworkSections key={network.id} network={network} configured={configured} />
       )}
     </div>
+  );
+}
+
+/** Browser-level map options (spec §4.5): saved in this browser, not on the server. */
+function MapSettings() {
+  const animated = useRoutesAnimated();
+  return (
+    <section aria-labelledby="map-heading" className="grid gap-2 rounded-xl border border-border bg-card p-4">
+      <h2 id="map-heading" className="text-lg font-semibold">Map</h2>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" className="size-4 accent-pp-action" checked={animated} aria-describedby="map-animate-note"
+          onChange={(event) => setRoutesAnimated(event.target.checked)} />
+        Animate all supply routes
+      </label>
+      <p id="map-animate-note" className="text-xs text-muted-foreground">
+        Draws every route on the Overview map with moving dashes from the supplying site, and adds a &ldquo;Pause link animation&rdquo; control there. Off by default; saved in this browser. With reduced motion turned on in your system, the routes stay still.
+      </p>
+    </section>
   );
 }
 

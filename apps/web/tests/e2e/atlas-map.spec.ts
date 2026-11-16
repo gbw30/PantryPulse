@@ -40,11 +40,10 @@ test("@V1-A20 the map region is named and has zoom, Fit all and Layers controls"
   // P-12 has no coordinates: it is counted on the map, never placed at a guessed point.
   await expect(map.getByText("1 not on the map (no coordinates)")).toBeVisible();
   await expect(map.getByRole("button", { name: /Archer Road Pantry/ })).toHaveCount(0);
-  // Routes arrive in W5A-07: the switch is there, disabled, and says why.
+  // Layers holds the "All supply routes" switch (W5A-07, atlas-routes.spec.ts).
   await map.getByRole("button", { name: "Layers" }).click();
   await expect(map.getByRole("button", { name: "Layers" })).toHaveAttribute("aria-expanded", "true");
-  await expect(map.getByRole("checkbox", { name: "All supply routes" })).toBeDisabled();
-  await expect(map.getByText("Routes arrive with the next update")).toBeVisible();
+  await expect(map.getByRole("checkbox", { name: "All supply routes" })).toBeEnabled();
 });
 
 test("@V1-A20 with the map focused, arrow keys pan, + and - zoom, and Fit all restores the first view", async ({ page }) => {

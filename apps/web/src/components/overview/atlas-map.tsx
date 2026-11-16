@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { geoPath } from "d3-geo";
-import { Layers, Minus, Plus, Scan } from "lucide-react";
+import { Layers, Minus, Pause, Play, Plus, Scan } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Schema } from "@/lib/planning-api";
 import { cn } from "@/lib/utils";
+import { setFlowPaused, useFlowPaused } from "./atlas-motion";
 import { cityLabels, loadBasemap, type Basemap, type Box } from "./basemap";
 import { clusterMarkers, type Band, type Cluster } from "./cluster";
 import { fitSites } from "./map-projection";
@@ -23,7 +24,7 @@ export type MapSite = {
   role: Schema["LocationSummary"]["role"];
   notRankedReason?: string;
 };
-/** A supply route as the API lists it. W5A-07 draws routes; this map accepts them and draws none yet. */
+/** A supply route as the API lists it; a disabled route is never drawn. */
 export type MapRoute = Schema["RouteEntry"];
 
 type Props = {
@@ -31,10 +32,12 @@ type Props = {
   selectedId: string | null;
   /** `opener` is the activated marker, so a panel can return focus to it. */
   onSelect(id: string, opener: HTMLElement): void;
+  /** Drawn for the selected site only, unless `showAllRoutes` or `animateRoutes` asks for the whole network. */
   routes: MapRoute[];
   showAllRoutes: boolean;
+  /** Settings → "Animate all supply routes": every route drawn with the moving flow, plus the pause control. */
   animateRoutes: boolean;
-  /** Without it the "All supply routes" switch is disabled, with a note. */
+  /** Without it the "All supply routes" switch is disabled. */
   onShowAllRoutesChange?(on: boolean): void;
   /** The map region's accessible name. */
   label?: string;
@@ -65,6 +68,43 @@ const bandLabel = (band: Band) => (band ? BAND_LABEL[band] : "not ranked");
 const BAND_STROKE = { high: "var(--pp-danger)", medium: "var(--pp-warning-fill)", low: "var(--pp-ink-muted)" } as const;
 const HUB_TAG: Partial<Record<MapSite["role"], string>> = { hub: "Hub", distribution_center: "DC" };
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** "42.3 mi · 1 day", or "2 days" when the route has no road miles. */
+export const routeLabel = (route: MapRoute) =>
+  route.road_miles === null ? plural(route.travel_days, "day") : `${route.road_miles} mi · ${plural(route.travel_days, "day")}`;
+const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, gap: 4 }; // 11 px text, measured generously so a box never undercounts
+const touches = (route: MapRoute, id: string | null) => id !== null && (route.from_location_id === id || route.to_location_id === id);
+const hits = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+type Point = { x: number; y: number };
+type DrawnRoute = { key: string; route: MapRoute; from: Point; to: Point; mid: Point; strong: boolean; label: Point | null };
+
+/**
+ * Places each route's label beside its line (either side, at the middle or a third of the way), skipping a spot that
+ * would cover a marker, another label or the control block, or leave the view. A label that fits nowhere is left out;
+ * the route list for screen readers still names it.
+ */
+function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], size: { width: number; height: number }): DrawnRoute[] {
+  const taken: Box[] = [...markers, { left: size.width - CONTROLS_PX, top: 0, right: size.width, bottom: 120 }];
+  return routes.map((r) => {
+    const text = routeLabel(r.route);
+    const w = text.length * ROUTE_LABEL_PX.char + ROUTE_LABEL_PX.pad;
+    const h = ROUTE_LABEL_PX.height;
+    const dx = r.to.x - r.from.x, dy = r.to.y - r.from.y, len = Math.hypot(dx, dy) || 1;
+    const [nx, ny] = [-dy / len, dx / len]; // unit normal
+    const off = (Math.abs(nx) * w) / 2 + (Math.abs(ny) * h) / 2 + ROUTE_LABEL_PX.gap; // clears the line by the box's extent
+    for (const along of [0.5, 0.35, 0.65]) {
+      for (const side of [1, -1]) {
+        const x = r.from.x + dx * along + nx * off * side, y = r.from.y + dy * along + ny * off * side;
+        const box = { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
+        if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height || taken.some((b) => hits(box, b))) continue;
+        taken.push(box);
+        return { ...r, label: { x, y } };
+      }
+    }
+    return { ...r, label: null };
+  });
+}
+
 function ClusterGlyph({ band, count }: { band: Band; count: number }) {
   const stroke = band ? BAND_STROKE[band] : "var(--pp-ink-muted)";
   const shape = { fill: "var(--pp-surface)", stroke, strokeWidth: 2.5, strokeLinejoin: "round" as const };
@@ -84,7 +124,7 @@ function ClusterGlyph({ band, count }: { band: Band; count: number }) {
  * markers that cluster when crowded, and our own pan and zoom (drag, wheel, pinch, keys, buttons). Nothing is fetched
  * from another origin. The first view fits every placed site; a site with no coordinates is counted, never guessed.
  */
-export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAllRoutesChange, label = "Site map", className, dimmedIds }: Props) {
+export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, animateRoutes, onShowAllRoutesChange, label = "Site map", className, dimmedIds }: Props) {
   const { transform: t, bind, zoomBy, panBy, fitAll, flyTo } = usePanZoom({ minK: MIN_K, maxK: MAX_K });
   const bindRef = bind.ref;
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -93,7 +133,8 @@ export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAll
   const surfaceNode = useRef<HTMLDivElement | null>(null);
   const layersButton = useRef<HTMLButtonElement | null>(null);
   const layersId = useId();
-  const noteId = useId();
+  const arrowId = `pp-route-arrow-${useId().replace(/[^\w-]/g, "")}`;
+  const flowPaused = useFlowPaused();
 
   useEffect(() => {
     let live = true;
@@ -154,6 +195,21 @@ export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAll
     }, size, markerBoxes)
     : [];
 
+  // Routes: none until a site is picked (then its own), or the whole network from Layers or the animate setting (spec §4.5).
+  // An end inside a cluster is drawn to the cluster; an end with no coordinates, or both ends in one cluster, is not drawn.
+  const at = new Map(clusters.flatMap((c) => c.ids.map((id) => [id, screen(c)] as const)));
+  const wanted = routes.filter((r) => !r.disabled && (showAllRoutes || animateRoutes || touches(r, selectedId)));
+  const drawnRoutes = size ? placeRouteLabels(
+    wanted.flatMap((route) => {
+      const from = at.get(route.from_location_id), to = at.get(route.to_location_id);
+      if (!from || !to || (from.x === to.x && from.y === to.y)) return [];
+      const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+      return [{ key: `${route.from_location_id}→${route.to_location_id}`, route, from, to, mid, strong: touches(route, selectedId) }];
+    }).sort((a, b) => Number(b.strong) - Number(a.strong)), // the selected site's labels claim their places first
+    markerBoxes, size,
+  ) : [];
+  const flowing = animateRoutes && !flowPaused; // under reduced motion supply-flow.css hides the flow
+
   /** Zooms in on a cluster's centre until its members no longer merge (or to the closest zoom). */
   const split = (cluster: Cluster) => {
     if (!fit) return;
@@ -188,14 +244,18 @@ export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAll
         <Button variant="outline" size="icon-sm" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus aria-hidden="true" /></Button>
         <Button variant="outline" size="icon-sm" aria-label="Fit all" title="Fit all" onClick={fitAll}><Scan aria-hidden="true" /></Button>
         <Button ref={layersButton} variant="outline" size="icon-sm" aria-label="Layers" title="Layers" aria-expanded={layersOpen} aria-controls={layersId} onClick={() => setLayersOpen((o) => !o)}><Layers aria-hidden="true" /></Button>
+        {/* WCAG 2.2.2: the moving flow can be stopped here; remembered per browser. */}
+        {animateRoutes && (
+          <Button variant="outline" size="icon-sm" aria-label="Pause link animation" title={flowPaused ? "Link animation paused" : "Pause link animation"}
+            aria-pressed={flowPaused} onClick={() => setFlowPaused(!flowPaused)}>{flowPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}</Button>
+        )}
         {layersOpen && (
           <div id={layersId} role="group" aria-label="Map layers" className="absolute top-full right-0 mt-1 w-56 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md">
             <label className="flex items-center gap-2">
               <input type="checkbox" className="size-4 accent-pp-action" checked={showAllRoutes} disabled={!onShowAllRoutesChange}
-                aria-describedby={onShowAllRoutesChange ? undefined : noteId} onChange={(event) => onShowAllRoutesChange?.(event.target.checked)} />
+                onChange={(event) => onShowAllRoutesChange?.(event.target.checked)} />
               All supply routes
             </label>
-            {!onShowAllRoutesChange && <p id={noteId} className="mt-1 text-xs text-muted-foreground">Routes arrive with the next update</p>}
           </div>
         )}
       </div>
@@ -227,6 +287,31 @@ export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAll
                 <text key={`${city.name}-${city.state}`} x={x} y={y} fill="var(--pp-ink-muted)" stroke="var(--pp-tint)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{city.name}</text>
               ))}
             </g>
+            {drawnRoutes.length > 0 && (
+              <g data-layer="routes">
+                <defs>
+                  {/* The direction mark: an arrowhead at each line's middle, pointing away from the supplying site. */}
+                  {(["muted", "strong"] as const).map((tone) => (
+                    <marker key={tone} id={`${arrowId}-${tone}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+                      <path d="M1 1 L9 5 L1 9 Z" fill={tone === "strong" ? "var(--pp-ink)" : "var(--pp-ink-muted)"} />
+                    </marker>
+                  ))}
+                </defs>
+                {drawnRoutes.map(({ key, from, mid, to, strong }) => (
+                  <polyline key={key} data-route={key} points={`${from.x},${from.y} ${mid.x},${mid.y} ${to.x},${to.y}`} markerMid={`url(#${arrowId}-${strong ? "strong" : "muted"})`}
+                    fill="none" stroke={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} strokeWidth={strong ? 2 : 1.25} strokeLinecap="round" className={cn(flowing && "pp-supply-emphasis")} />
+                ))}
+                {flowing && drawnRoutes.map(({ key, from, to, strong }) => (
+                  <line key={key} x1={from.x} y1={from.y} x2={to.x} y2={to.y} className="pp-supply-flow" data-emphasis={strong || undefined} />
+                ))}
+                <g fontSize="11" textAnchor="middle" dominantBaseline="central" className="tabular-nums">
+                  {drawnRoutes.map(({ key, route, label: spot, strong }) => spot && (
+                    <text key={key} data-route-label={key} x={spot.x} y={spot.y} fill={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} fontWeight={strong ? 600 : 400}
+                      stroke="var(--pp-canvas)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{routeLabel(route)}</text>
+                  ))}
+                </g>
+              </g>
+            )}
           </svg>
         )}
         {clusters.map((cluster) => {
@@ -265,6 +350,13 @@ export function AtlasMap({ sites, selectedId, onSelect, showAllRoutes, onShowAll
         })}
       </div>
 
+      {drawnRoutes.length > 0 && (
+        <ul aria-label="Supply routes on the map" className="sr-only">
+          {drawnRoutes.map(({ key, route }) => (
+            <li key={key}>{byId.get(route.from_location_id)?.name ?? route.from_location_id} to {byId.get(route.to_location_id)?.name ?? route.to_location_id}: {routeLabel(route)}</li>
+          ))}
+        </ul>
+      )}
       {(unplaced > 0 || basemap === "error") && (
         <div className="pointer-events-none absolute bottom-1 left-1 z-10 grid gap-0.5 text-xs">
           {unplaced > 0 && <p className="rounded bg-pp-surface/90 px-1.5 py-0.5">{unplaced} not on the map (no coordinates)</p>}
