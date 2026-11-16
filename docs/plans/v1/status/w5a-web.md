@@ -104,7 +104,10 @@ Review notes and open items the stage 2 tasks must honour. The stage 1 reviews w
 - **Exact change:** upgrade `next` past the advisory that npm's bulk advisory API reports for 16.4.3. The lead picks the version and checks it.
 - **Why:** the `next dev` overlay reports "Next.js 16.4.3 is affected by a known security vulnerability". Its badge covered controls in 3 mocked e2e tests at `w5a-06b` and `bbda1dd`, and `next dev` sometimes exits on the upgrade nudge (W5A-06 row, Gotchas). `tests/e2e/dev-overlay.ts` is a per-spec workaround only.
 - **Unblocks:** dropping `hideNextDevOverlay`; stable dev-server e2e runs
-- **Status:** open
+- **Status:** approved (Gabriel, 2026-11-16).
+  - **The advisory:** GHSA-mfr8-8qww-v76h, moderate: information disclosure across root params when a `'use cache'` function is called through `unstable_cache()`. It affects `>=16.3.0 <=16.4.4`.
+  - **Exposure:** PantryPulse uses neither feature (grep of `apps/web/src`), so it was not exposed.
+  - **The change:** the lead bumped `next` and `eslint-config-next` to 16.4.6, the npm audit fix. The lockfile moves only the 12 `next`/`@next/*`/`eslint-config-next` packages. The lead also removed `tests/e2e/dev-overlay.ts` and its two uses, since hiding the dev overlay could also hide a real runtime error.
 
 ### CR-`<lane>`-1 — `<title>`
 - **File(s):** `<lead-only or out-of-lane path>`
