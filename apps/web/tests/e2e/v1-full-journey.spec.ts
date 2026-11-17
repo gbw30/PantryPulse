@@ -102,7 +102,9 @@ test("@V1-A05 both samples are present after first start, each labeled fictional
   await page.keyboard.press("Escape");
   for (const { name } of Object.values(samples)) {
     await chooseNetwork(page, name);
-    await expect(page.getByRole("region", { name: `Danger ranking · ${name}` }).getByText(SAMPLE_LABEL, { exact: true })).toBeVisible();
+    // W5A-08: the Overview has no page title; the sample pill sits with the network picker in the context bar.
+    await expect(page.getByRole("region", { name: `Overview · ${name}` })).toBeVisible();
+    await expect(page.getByRole("banner").getByRole("region", { name: "Current network" }).getByText(SAMPLE_LABEL, { exact: true })).toBeVisible();
   }
 });
 
@@ -174,7 +176,7 @@ test.describe("Pantry sample", () => {
     const names = await labels(page, id);
     const expected = [...rows].sort((a, b) => a.rank - b.rank).map((r) => names.get(r.location_id));
 
-    const section = page.getByRole("region", { name: `Danger ranking · ${name}` });
+    const section = page.getByRole("region", { name: `Overview · ${name}` });
     // W5A-05 list view: every location is a row named "<site name>, <band>. …"; with every group expanded the ranked rows
     // come first, in rank order (the groups follow the bands), then Not ranked.
     const sites = section.getByRole("region", { name: "Sites" });
@@ -254,10 +256,11 @@ test("@V1-A23 the donation forecast is shown not confirmed, and danger is the sa
   // With donations: the inspector and the trust view show the donation forecast, labeled not confirmed.
   await chooseNetwork(page, withDonations.name);
   await page.goto("/overview");
-  const section = page.getByRole("region", { name: `Danger ranking · ${withDonations.name}` });
-  // The table view's name opens the inspector directly (W5A-06; the list view opens the site panel first).
+  const section = page.getByRole("region", { name: `Overview · ${withDonations.name}` });
+  // The table view's name opens the site panel (W5A-08), whose Site details opens the inspector.
   await section.getByRole("button", { name: "Table", exact: true }).click({ timeout: FORECAST_TIMEOUT });
   await section.getByRole("button", { name: "Pantry One (P1)", exact: true }).click({ timeout: FORECAST_TIMEOUT });
+  await page.getByRole("region", { name: "Site panel · Pantry One" }).getByRole("button", { name: "Site details" }).click();
   await expect(page.getByRole("region", { name: "Site inspector · Pantry One" })).toContainText("Donations (forecast, not confirmed)");
   await page.goto("/data");
   await expect(page.getByRole("region", { name: "Forecast trust: Pantry One (P1) · RICE" })).toContainText("expected donations (forecast, not confirmed):");

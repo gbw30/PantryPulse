@@ -40,7 +40,7 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
         ? { body: example("LocationProjection") } : { status: 404, body: envelope("NOT_FOUND") },
     });
     await page.goto("/overview");
-    const section = page.getByRole("region", { name: `Danger ranking · ${atlasNetwork.name}` });
+    const section = page.getByRole("region", { name: `Overview · ${atlasNetwork.name}` });
     await section.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${P12.name},`) }).click();
     // W5A-06: the row opens the site panel (it slides in); its Site details opens the inspector.
     await page.getByRole("region", { name: `Site panel · ${P12.name}` }).getByRole("button", { name: "Site details" }).click();
@@ -48,6 +48,8 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await section.getByRole("button", { name: "Table", exact: true }).click();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("region", { name: `Site inspector · ${P12.name}` })).toHaveCount(0);
+    // W5A-08: the table replaces the list and the map, so the map is back with the list.
+    await section.getByRole("button", { name: "List", exact: true }).click();
     // W5A-07: every route drawn, static unless the animate setting is on.
     const map = page.getByRole("region", { name: `Map of ${atlasNetwork.name}` });
     await map.getByRole("button", { name: "Layers" }).click();

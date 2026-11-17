@@ -39,7 +39,7 @@ async function open(page: Page, served = ranking, extra: Parameters<typeof mockV
 
 test("@V1-A13 table alternative lists the same ranking", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
+  const section = page.getByRole("region", { name: `Overview · ${network.name}` });
   const sites = section.getByRole("region", { name: "Sites" });
   const collapsed = sites.getByRole("button", { expanded: false });
   await expect(collapsed).toHaveCount(2); // OK and Not ranked; also waits for the list to render
@@ -78,7 +78,7 @@ test("@V1-A13 selecting a row opens the site panel, and Site details the site in
 
 test("@V1-A13 locations are placed by their coordinates, and one without coordinates is listed, not guessed", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
+  const section = page.getByRole("region", { name: `Overview · ${network.name}` });
   const map = section.getByRole("region", { name: `Map of ${network.name}` });
   // Every placed location is a marker named "<site>, <band>"; the map's other buttons are its controls.
   await expect(map.getByRole("button", { name: /, (not ranked|\w+ danger)$/ })).toHaveCount(2);
@@ -88,15 +88,19 @@ test("@V1-A13 locations are placed by their coordinates, and one without coordin
   expect(hub.y).toBeGreaterThan(east.y);
   await expect(siteRow(page, "P-12")).toContainText("Not on the map");
   await expect(map.getByText("1 not on the map (no coordinates)")).toBeVisible();
-  // The table view names it under the map.
+  // The table view (it replaces the list and map, W5A-08) names it under the table.
   await section.getByRole("button", { name: "Table", exact: true }).click();
   await expect(section.getByRole("list", { name: "Not on the map (no coordinates)" })).toHaveText(names["P-12"]);
-  // The table view's name opens the inspector directly; it has no list to replace.
-  await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).click();
+  // The table's name opens the site panel beside the map; its Site details opens the inspector, which says the same.
+  await section.getByRole("table", { name: /Danger ranking/ }).getByRole("button", { name: names["P-07"], exact: true }).click();
+  await expect(panelOf(page, "P-07").getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
+  await panelOf(page, "P-07").getByRole("button", { name: "Site details" }).click();
   const inspector = page.getByRole("region", { name: "Site inspector · Eastside Pantry" });
   await expect(inspector.getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
-  // The list view: the marker opens the site panel, which says the same.
+  // The list view: the marker opens the site panel too.
+  await panelOf(page, "P-07").getByRole("button", { name: "Back to list" }).click();
   await section.getByRole("button", { name: "List", exact: true }).click();
+  await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).click();
   await expect(panelOf(page, "P-07").getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
 });
 
@@ -104,7 +108,7 @@ for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
   test(`@V1-A20 axe clean at ${width}x${height}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height });
     await open(page);
-    const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
+    const section = page.getByRole("region", { name: `Overview · ${network.name}` });
     await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas ranking list ${width}`);
     await siteRow(page, "P-12").click();
@@ -168,10 +172,11 @@ for (const [width, height, mode] of [[1440, 900, "PANTRY"], [1280, 720, "PANTRY"
       const box = (await items.nth(i).boundingBox())!;
       expect(box.y + box.height, `rank #${i + 1} ends 24 px inside the first view`).toBeLessThanOrEqual(height - 24);
     }
-    // The column beside the map (caption, then legend) starts at the map's top, not at its bottom.
+    // W5A-08: the map fills the screen beside the list, wholly in the first view, with its caption and legend under it.
     const map = (await page.getByRole("region", { name: /^Map of / }).boundingBox())!;
     const caption = (await page.getByText(/^Placed from each location/).boundingBox())!;
-    expect(Math.abs(caption.y - map.y), "caption and legend top-aligned with the map").toBeLessThanOrEqual(8);
+    expect(map.y + map.height, "the whole map in the first view").toBeLessThanOrEqual(height);
+    expect(caption.y, "caption under the map").toBeGreaterThanOrEqual(map.y + map.height);
   });
 }
 
@@ -180,7 +185,7 @@ for (const [width, height, mode] of [[1440, 900, "PANTRY"], [1280, 720, "PANTRY"
 test("@V1-A20 with the inspector open at 1440x900, no legend text overflows its box", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
+  const section = page.getByRole("region", { name: `Overview · ${network.name}` });
   await openDetails(page, "P-12");
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector).toBeVisible();
@@ -201,11 +206,11 @@ test("@V1-A20 with the inspector open at 1440x900, no legend text overflows its 
 
 test("@V1-A20 Run forecast sits outside the ranking, labeled for presenters", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
+  const section = page.getByRole("region", { name: `Overview · ${network.name}` });
   await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
   await expect(section.getByRole("button", { name: "Run forecast" })).toHaveCount(0);
-  const controls = page.getByRole("group", { name: "Presenter controls" });
-  await expect(controls).toContainText("Presenter");
+  // W5A-08: in the context bar (spec §4.6), in a group named for presenters.
+  const controls = page.getByRole("banner").getByRole("group", { name: "Presenter controls" });
   await expect(controls.getByRole("button", { name: "Run forecast" })).toBeVisible();
 });
 

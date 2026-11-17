@@ -3,7 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DangerRanking, DangerRankingSection } from "@/components/overview/danger-ranking";
+import { DangerRanking } from "@/components/overview/danger-ranking";
+import { OverviewScreen } from "@/components/overview/overview-screen";
 import { DangerLegend } from "@/components/overview/risk-legend";
 import { rowSubtitle } from "@/components/overview/site-rows";
 import { networkApi } from "@/lib/network-api";
@@ -85,7 +86,7 @@ it("an empty Retail ranking says no location could be ranked, in sales and expir
   vi.spyOn(networkApi, "danger").mockResolvedValue({ ...retail(), rows: [] });
   vi.spyOn(networkApi, "locations").mockResolvedValue(example("LocationList"));
   vi.spyOn(networkApi, "forecastRuns").mockResolvedValue({ ...runs, runs: [published] });
-  render(<DangerRankingSection />);
+  render(<OverviewScreen network={retailNetwork} />);
   expect(await screen.findByText("No location could be ranked: none has forecast sales above zero for the next 7 days, and no stock expiry could be projected.")).toBeVisible();
   expect(networkApi.danger).toHaveBeenCalledWith(retailNetwork.id, pantry.forecast_run_id);
   vi.restoreAllMocks();
@@ -95,7 +96,7 @@ it("an empty Pantry ranking says no location could be ranked, not that none runs
   vi.spyOn(networkApi, "danger").mockResolvedValue({ ...pantry, rows: [] });
   vi.spyOn(networkApi, "locations").mockResolvedValue(example("LocationList"));
   vi.spyOn(networkApi, "forecastRuns").mockResolvedValue({ ...runs, runs: [published] });
-  render(<DangerRankingSection />);
+  render(<OverviewScreen network={retailNetwork} />);
   expect(await screen.findByText("No location could be ranked: none has forecast demand above zero for the next 7 days.")).toBeVisible();
   vi.restoreAllMocks();
 });
@@ -117,7 +118,7 @@ it("with no forecast yet, the presenter runs one from the ranking and the rankin
   vi.spyOn(networkApi, "job").mockResolvedValue({ job_id: published.job_id, state: "SUCCEEDED", current_attempt_id: "a", attempts: [] } as never);
   vi.spyOn(networkApi, "danger").mockResolvedValue(retail());
   vi.spyOn(networkApi, "locations").mockResolvedValue(example("LocationList"));
-  render(<DangerRankingSection />);
+  render(<OverviewScreen network={retailNetwork} />);
   expect(await screen.findByText("Run a forecast for this network to rank its locations by danger.")).toBeVisible();
   expect(networkApi.danger).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Run forecast" }));

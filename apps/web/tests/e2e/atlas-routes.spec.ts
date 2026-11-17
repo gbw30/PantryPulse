@@ -19,8 +19,10 @@ ranking.rows.push(
   { ...ranking.rows[1], location_id: "P-21", rank: 4, band: "medium", score_ratio: "0.30" },
 );
 const [entry] = example("RouteList").routes;
-const route = (from: string, to: string, road_miles: string | null, travel_days: number, disabled = false): Schemas["RouteEntry"] =>
-  ({ ...entry, from_location_id: from, to_location_id: to, road_miles, travel_days, disabled });
+// Measured (routes.csv) unless a test says otherwise: a straight-line estimate is labelled as one (W5A-08).
+const route = (from: string, to: string, road_miles: string | null, travel_days: number, disabled = false,
+  method: Schemas["RouteEntry"]["method"] = "routes_csv"): Schemas["RouteEntry"] =>
+  ({ ...entry, from_location_id: from, to_location_id: to, road_miles, travel_days, disabled, method });
 const routes: Schemas["RouteList"] = { ...example("RouteList"), network_id: network.id, routes: [
   route("H-1", "P-07", "42.3", 1),
   route("H-1", "P-20", null, 2),
@@ -40,13 +42,13 @@ const flowRunning = (page: Page) => page.evaluate((flow) => document.getAnimatio
 const looping = (page: Page) => page.evaluate(() => document.getAnimations()
   .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity).length);
 
-async function open(page: Page, { reducedMotion = "no-preference" as "reduce" | "no-preference" } = {}) {
+async function open(page: Page, { reducedMotion = "no-preference" as "reduce" | "no-preference", routeList = routes } = {}) {
   const calls = await mockV1(page, {
     "GET networks": { body: { networks: [network] } },
     ...publishedRun(network, ranking.forecast_run_id),
     [`GET networks/${network.id}/danger`]: { body: ranking },
     [`GET networks/${network.id}/locations`]: { body: locations },
-    [`GET networks/${network.id}/routes`]: { body: routes },
+    [`GET networks/${network.id}/routes`]: { body: routeList },
     "GET settings": { body: example("LocalSettings") },
   });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -163,4 +165,20 @@ test("@V1-A20 under reduced motion nothing animates, even with Animate all suppl
   await expect(map.getByRole("button", { name: "Pause link animation" })).toBeVisible();
   expect(await flowRunning(page)).toBe(0);
   expect(await looping(page)).toBe(0);
+});
+
+test("@V1-A20 a straight-line estimate reads as approximate (≈) on the map and is named in the routes list; measured ones are not", async ({ page }) => {
+  const { map } = await open(page, { routeList: { ...routes, routes: [
+    route("H-1", "P-07", "55", 2, false, "straight_line_estimate"),
+    route("H-1", "P-21", "30.5", 3, false, "google_road"),
+    route("H-1", "P-20", "12", 1, false, "routes_csv"),
+  ] } });
+  await map.getByRole("button", { name: marker("H-1") }).click();
+  await expect(map.locator('[data-route-label="H-1→P-07"]')).toHaveText("≈ 55 mi · 2 days");
+  await expect(map.locator('[data-route-label="H-1→P-21"]')).toHaveText("30.5 mi · 3 days");
+  await expect(map.locator('[data-route-label="H-1→P-20"]')).toHaveText("12 mi · 1 day");
+  const listed = map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem");
+  await expect(listed.filter({ hasText: "(P-07)" })).toHaveText(/: 55 mi · 2 days, straight-line estimate$/);
+  await expect(listed.filter({ hasText: "(P-21)" })).toHaveText(/: 30\.5 mi · 3 days$/);
+  await expect(listed.filter({ hasText: "(P-20)" })).toHaveText(/: 12 mi · 1 day$/);
 });

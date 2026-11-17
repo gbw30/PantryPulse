@@ -12,6 +12,7 @@ import { clusterMarkers, type Band, type Cluster } from "./cluster";
 import { fitSites } from "./map-projection";
 import { DANGER_BANDS, DangerBandGlyph } from "./risk-legend";
 import { usePanZoom } from "./use-pan-zoom";
+import { routeMethodLabel } from "@/components/enrichment/route-list";
 
 /** One site. `band: null` means the ranking gave it no row (not ranked); `notRankedReason` says why, when known. */
 export type MapSite = {
@@ -69,9 +70,14 @@ const BAND_STROKE = { high: "var(--pp-danger)", medium: "var(--pp-warning-fill)"
 const HUB_TAG: Partial<Record<MapSite["role"], string>> = { hub: "Hub", distribution_center: "DC" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-/** "42.3 mi · 1 day", or "2 days" when the route has no road miles. */
-export const routeLabel = (route: MapRoute) =>
+const distance = (route: MapRoute) =>
   route.road_miles === null ? plural(route.travel_days, "day") : `${route.road_miles} mi · ${plural(route.travel_days, "day")}`;
+/** "42.3 mi · 1 day", "≈ 55 mi · 2 days" for a straight-line estimate (never shown as a measured road distance), or
+ *  "2 days" when the route has no miles. */
+export const routeLabel = (route: MapRoute) =>
+  route.method === "straight_line_estimate" && route.road_miles !== null ? `≈ ${distance(route)}` : distance(route);
+/** The routes list's words: the estimate is named as `route-list.tsx` names it. */
+const routeText = (route: MapRoute) => `${distance(route)}${route.method === "straight_line_estimate" ? `, ${routeMethodLabel(route)}` : ""}`;
 const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, gap: 4 }; // 11 px text, measured generously so a box never undercounts
 const touches = (route: MapRoute, id: string | null) => id !== null && (route.from_location_id === id || route.to_location_id === id);
 const hits = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -355,7 +361,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
       {drawnRoutes.length > 0 && (
         <ul aria-label="Supply routes on the map" className="sr-only">
           {drawnRoutes.map(({ key, route }) => (
-            <li key={key}>{byId.get(route.from_location_id)?.name ?? route.from_location_id} to {byId.get(route.to_location_id)?.name ?? route.to_location_id}: {routeLabel(route)}</li>
+            <li key={key}>{byId.get(route.from_location_id)?.name ?? route.from_location_id} to {byId.get(route.to_location_id)?.name ?? route.to_location_id}: {routeText(route)}</li>
           ))}
         </ul>
       )}

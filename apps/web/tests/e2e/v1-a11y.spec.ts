@@ -180,7 +180,7 @@ for (const [width, height] of VIEWPORTS) {
       });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto("/overview");
-      const section = page.getByRole("region", { name: `Danger ranking · ${atlasNetwork.name}` });
+      const section = page.getByRole("region", { name: `Overview · ${atlasNetwork.name}` });
       await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
       await expectAxeClean(page, testInfo, `atlas ranking ${width}`);
 

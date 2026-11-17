@@ -118,7 +118,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
     await page.goto("/overview");
     await expect(page.locator("html")).toHaveClass(DARK);
-    const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
+    const section = page.getByRole("region", { name: `Overview · ${network.name}` });
     const row = section.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${P12.name},`) });
     await expect(row).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`overview-dark-${width}.png`), fullPage: true });

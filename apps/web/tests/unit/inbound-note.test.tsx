@@ -2,7 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ForecastTrustSection } from "@/components/data-explorer/backtest-summary";
-import { DangerRankingSection } from "@/components/overview/danger-ranking";
+import { OverviewScreen } from "@/components/overview/overview-screen";
 import { networkApi, type Network } from "@/lib/network-api";
 import { example } from "./contract-examples";
 
@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.spyOn(networkApi, "locations").mockImplementation(never);
 });
 
-const views = () => render(<><DangerRankingSection /><ForecastTrustSection /></>);
+const views = () => render(<><OverviewScreen network={current} /><ForecastTrustSection /></>);
 
 it("the atlas and forecast views say when the network has no inbound.csv", () => {
   current = { ...example("NetworkList").networks[0], inbound_file_provided: false };
