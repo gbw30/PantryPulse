@@ -58,6 +58,18 @@ Status values: `todo`, `in progress`, `done`, `blocked (<reason or CR id>)`.
 
 ## Lead carry-forward (2026-11-16, restored after a machine restart)
 
+**Resume here (quick save, 2026-11-16 evening).** `lane/w5a-web` is local at `7ade846` and holds W5A-04 to W5A-08 plus the lead's Next 16.4.6 bump. Nothing after `90741e7` is pushed. Steps:
+
+1. Run `docker start pp-ci-postgres`.
+2. Dispatch **W5A-09**, the a11y sweep and evidence, as a builder in its own worktree: `git switch -c w5a-09 7ade846`, copy the env files, `npm ci`.
+3. Run the **stage 2 gate**. Then push and open PR 2, both only with Gabriel's approval.
+
+For W5A-09 and the ux-critic:
+- At 1024–1279 px with Site details open, the map narrows to about 190 px.
+- `v1-a11y` at 1440 flaked once on a reduced-motion `pp-fade-in` with `endMs` 0.
+- The connected specs were updated for the new region names but not run.
+
+
 Review notes and open items the stage 2 tasks must honour. The stage 1 reviews were at `79340af` and `90741e7`.
 
 - **Permissions:** Gabriel revoked the overnight grant. Push, PR and merge each need his approval again.
