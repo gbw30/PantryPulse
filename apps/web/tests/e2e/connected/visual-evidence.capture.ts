@@ -76,6 +76,10 @@ test("@V1-A20 capture the Overview: signed out, no forecast yet, list, site pane
   const sites = overview.getByRole("region", { name: "Sites" });
   const map = overview.getByRole("region", { name: `Map of ${pantry}` });
   await expect(map).toBeVisible();
+  // The Sites region also holds the Not ranked list before a run (W5A-10b), so wait for what only the ranked list shows:
+  // its summary headline (any ranking, even with no high site), and the horizon line once the projection's day count is in.
+  await expect(sites.getByText(/^(No sites need attention|\d+ sites? needs? attention)$/)).toBeVisible();
+  await expect(sites.getByText(/^Next \d+ days?\b/)).toBeVisible();
   await capture(page, "overview-list", sites, opts);
 
   await sites.getByRole("list").first().getByRole("button").first().click();
