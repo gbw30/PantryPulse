@@ -150,7 +150,12 @@ test("@V1-A20 Settings → Map → Animate all supply routes (off by default) br
   await expect.poll(() => flowRunning(page)).toBeGreaterThan(0);
 
   await page.goto("/settings");
-  await page.getByRole("region", { name: "Map" }).getByRole("checkbox", { name: "Animate all supply routes" }).uncheck();
+  // The server renders the box unchecked (it can't read localStorage); wait for the stored "on" before unchecking,
+  // or uncheck() is a no-op on the pre-hydration box and the setting stays on (W5A-10c R3).
+  const stored = page.getByRole("region", { name: "Map" }).getByRole("checkbox", { name: "Animate all supply routes" });
+  await expect(stored).toBeChecked();
+  await stored.uncheck();
+  await expect(stored).not.toBeChecked();
   await page.goto("/overview");
   await expect(map.getByRole("button", { name: marker("P-07") })).toBeVisible();
   await expect(map.getByRole("button", { name: "Pause link animation" })).toHaveCount(0);
