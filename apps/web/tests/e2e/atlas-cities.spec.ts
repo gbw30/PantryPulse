@@ -40,7 +40,7 @@ for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
     for (const name of await names.all()) {
       const b = (await name.boundingBox())!;
       const covered = markers.filter((m) => b.x < m.x + m.width && m.x < b.x + b.width && b.y < m.y + m.height && m.y < b.y + b.height);
-      expect(covered, `"${await name.textContent()}" covers no marker`).toEqual([]);
+      expect(covered, `"${await name.textContent()}" at ${JSON.stringify(b)} covers no marker`).toEqual([]);
     }
   });
 }

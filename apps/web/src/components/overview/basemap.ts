@@ -29,8 +29,8 @@ export type CityLabel = { city: City; x: number; y: number; box: Box };
 
 // An 11 px italic name, centred on its place: a width estimate from its length, no DOM measuring.
 const CHAR_PX = 6.2;
-const LABEL_PX = 14;
-const SIDE_PX = 22; // a name moved off its place clears a 24 px marker centred there
+const LABEL_PX = 20; // the drawn box, halo included (measured in Chromium)
+const SIDE_PX = 26; // a name moved off its place clears a 24 px marker a few px from it
 const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 /**
