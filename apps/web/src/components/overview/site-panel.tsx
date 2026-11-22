@@ -150,7 +150,9 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, days,
  *  is labelled "no data", never 0. No quantiles: the projection carries none (spec §6). */
 function DayChart({ series, product, asTable }: { series: Series; product: string; asTable: boolean }) {
   const caption = `${product} · ${pluralize(series.unit)} ${series.kind === "short" ? "short" : "expiring unsold"} per day, next ${series.dates.length} days (projection)`;
-  const data = series.dates.map((date, i) => ({ date, day: shortDate(date), value: series.values[i] ?? null }));
+  // The axis names the month once (the first day, and any 1st), then day numbers: full dates run together at 390 px.
+  // The table and the chart's text alternative keep every full date.
+  const data = series.dates.map((date, i) => ({ date, day: shortDate(date), tick: i === 0 || date.endsWith("-01") ? shortDate(date) : String(Number(date.slice(8))), value: series.values[i] ?? null }));
   return (
     <figure className="grid gap-1">
       <figcaption className="text-xs text-muted-foreground">{caption}</figcaption>
@@ -166,12 +168,15 @@ function DayChart({ series, product, asTable }: { series: Series; product: strin
           <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 300, height: 144 }}>
             <BarChart data={data} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} accessibilityLayer={false}>
               <XAxis dataKey="day" interval={0} height={30} tickLine={false} axisLine={{ stroke: "var(--border)" }}
-                tick={({ x, y, payload }: { x: number | string; y: number | string; payload: { value: string } }) => (
+                tick={({ x, y, payload }: { x: number | string; y: number | string; payload: { value: string } }) => {
+                  const d = data.find((e) => e.day === payload.value);
+                  return (
                   <g transform={`translate(${x},${y})`}>
-                    <text dy={10} textAnchor="middle" fontSize={10} fill="var(--muted-foreground)">{payload.value}</text>
-                    {data.find((d) => d.day === payload.value)?.value === null && <text dy={22} textAnchor="middle" fontSize={9} fill="var(--muted-foreground)">no data</text>}
+                    <text data-day-label dy={10} textAnchor="middle" fontSize={10} fill="var(--muted-foreground)">{d?.tick ?? payload.value}</text>
+                    {d?.value === null && <text data-day-label dy={22} textAnchor="middle" fontSize={9} fill="var(--muted-foreground)">no data</text>}
                   </g>
-                )} />
+                  );
+                }} />
               <YAxis width={32} tickLine={false} axisLine={false} allowDecimals={false} tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} />
               <Bar dataKey="value" isAnimationActive={false}
                 shape={(props: unknown) => {

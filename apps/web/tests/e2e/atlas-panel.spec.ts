@@ -35,14 +35,14 @@ const westgateProjection = { ...archerProjection, location_id: "P-21", products:
 const PROJECTIONS: Record<string, unknown> = { "P-12": archerProjection, "P-21": westgateProjection };
 const COMPARISON = { comparisonId: "0d9c8b7a-6f5e-4d3c-8b2a-190817263544", method: "EGP_PI_INSPIRED" };
 
-async function open(page: Page, { served = ranking, places = locations, remembered = null as Record<string, unknown> | null, reduce = true } = {}) {
+async function open(page: Page, { served = ranking, places = locations, remembered = null as Record<string, unknown> | null, reduce = true, projections = PROJECTIONS } = {}) {
   await mockV1(page, {
     "GET networks": { body: { networks: [network] } },
     ...publishedRun(network, served.forecast_run_id),
     [`GET networks/${network.id}/danger`]: { body: served },
     [`GET networks/${network.id}/locations`]: { body: places },
     [`GET networks/${network.id}/projection`]: (call) => {
-      const body = PROJECTIONS[call.query.get("location_id")!];
+      const body = projections[call.query.get("location_id")!];
       return body ? { body } : { status: 404, body: envelope("NOT_FOUND") };
     },
   });
@@ -260,6 +260,26 @@ test("@V1-A20 the panel slides in with motion allowed, and appears without a tra
   await panelOf(page, "P-12").getByRole("button", { name: "Site details" }).click();
   await expect(page.getByRole("region", { name: `Site inspector · ${name["P-12"]}` })).toBeVisible();
   expect((await started(page)).filter((a) => /Site (panel|inspector)/.test(a.target))).toEqual([]);
+});
+
+test("@V1-A20 at 390x844 the chart's day labels keep apart, two-digit days and the no-data label included", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const late = { ...archerProjection, products: archerProjection.products.map((p) => ({ ...p, dates: p.dates.map((_, i) => `2026-11-${23 + i}`) })) };
+  await open(page, { projections: { ...PROJECTIONS, "P-12": late } });
+  await row(page, "P-12").click();
+  const labels = panelOf(page, "P-12").getByRole("figure").locator("[data-day-label]");
+  await expect(labels.filter({ hasText: "no data" })).toHaveCount(1);
+  const boxes = await labels.evaluateAll((texts) => texts.map((t) => ({ text: t.textContent, ...t.getBoundingClientRect().toJSON() as DOMRect })));
+  expect(boxes.length).toBeGreaterThanOrEqual(7);
+  // The review's capture drew the chart narrower than this (about 270 px), where full "Nov 23" labels touched; at least 20 px
+  // apart here leaves them apart there too.
+  const GAP = 20; // px between labels on the same line
+  const clashes = boxes.flatMap((a, i) => boxes.slice(i + 1)
+    .filter((b) => a.top < b.bottom && b.top < a.bottom && a.left < b.right + GAP && b.left < a.right + GAP).map((b) => `${a.text} / ${b.text}`));
+  expect(clashes, JSON.stringify(boxes.map((b) => [b.text, Math.round(b.left), Math.round(b.right)]))).toEqual([]);
+  // The table keeps every full date.
+  await panelOf(page, "P-12").getByRole("button", { name: "Show as table" }).click();
+  await expect(panelOf(page, "P-12").getByRole("rowheader")).toHaveText(["Nov 23", "Nov 24", "Nov 25", "Nov 26", "Nov 27", "Nov 28", "Nov 29"]);
 });
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {
