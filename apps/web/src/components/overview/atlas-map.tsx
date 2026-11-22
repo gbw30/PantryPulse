@@ -131,6 +131,8 @@ function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], s
   const arrows = routes.filter((r) => r.both.length === 1).map((r) => around(r.mid, ROUTE_LABEL_PX.arrow, ROUTE_LABEL_PX.arrow));
   const taken: Box[] = [...markers, ...arrows, { left: size.width - CONTROLS_PX, top: 0, right: size.width, bottom: 120 }];
   return routes.map((r) => {
+    // Only the picked site's routes are labelled: the whole network's labels would tangle (W5A-11 S3).
+    if (!r.strong) return { ...r, label: null };
     const w = routeLabel(r.route).length * ROUTE_LABEL_PX.char + ROUTE_LABEL_PX.pad;
     const back = `${r.route.to_location_id}→${r.route.from_location_id}`;
     const others = routes.filter((o) => o.key !== r.key && o.key !== back);
