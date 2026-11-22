@@ -16,7 +16,7 @@ const GROUPS: { group: SiteGroup; label: string }[] = [
 ];
 const SORTS: { sort: SiteSort; label: string }[] = [
   { sort: "danger", label: "Danger" },
-  { sort: "soonest", label: "Soonest shortfall" },
+  { sort: "soonest", label: "Soonest problem" },
   { sort: "name", label: "Name" },
 ];
 const BAND_LABEL = Object.fromEntries(DANGER_BANDS.map((b) => [b.band, b.label])) as Record<NonNullable<SiteRow["band"]>, string>;

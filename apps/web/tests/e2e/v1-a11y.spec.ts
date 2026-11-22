@@ -229,7 +229,7 @@ for (const [width, height] of VIEWPORTS) {
         // The open list moves focus to the chosen option; keys pressed before that would be lost (as for a person).
         await openedOptions(page);
         await page.keyboard.press("ArrowDown");
-        await expect(page.getByRole("option", { name: "Soonest shortfall" })).toBeFocused();
+        await expect(page.getByRole("option", { name: "Soonest problem" })).toBeFocused();
         await page.keyboard.press("ArrowDown");
         await expect(page.getByRole("option", { name: "Name" })).toBeFocused();
         await page.keyboard.press("Enter");
