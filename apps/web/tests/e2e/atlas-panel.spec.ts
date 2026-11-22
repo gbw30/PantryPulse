@@ -227,8 +227,10 @@ test("@V1-A20 the panel slides in with motion allowed, and appears without a tra
   await page.reload();
   await row(page, "P-12").click();
   await expect(panelOf(page, "P-12")).toBeVisible();
-  const faded = (await started(page)).filter((a) => a.target.includes("Site panel"));
-  expect(faded.flatMap((a) => a.props).filter((p) => MOTION.test(p))).toEqual([]);
+  // Instant (wave-5a Motion): no animation at all, not even a fade, which the recorder can't always read in time.
+  await panelOf(page, "P-12").getByRole("button", { name: "Site details" }).click();
+  await expect(page.getByRole("region", { name: `Site inspector · ${name["P-12"]}` })).toBeVisible();
+  expect((await started(page)).filter((a) => /Site (panel|inspector)/.test(a.target))).toEqual([]);
 });
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {
