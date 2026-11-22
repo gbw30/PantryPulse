@@ -27,7 +27,7 @@ const shown = (value: number | null) => (value === null ? "no data" : value.toLo
 
 type Props = {
   network: Network;
-  /** Null before the network's first forecast run: every site is then not ranked, and Site details has nothing to show. */
+  /** Null before the network's first forecast run: every site is then not ranked, and Site details shows its place and routes. */
   forecastRunId: string | null;
   site: SiteRow;
   /** The ranking's row for this site; absent for a site that is not ranked. */
@@ -130,7 +130,7 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, days,
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {more > 0 && <Button variant="link" size="sm" className="h-auto p-0" onClick={(e) => onDetails(e.currentTarget)}>{more} more product{more === 1 ? "" : "s"}</Button>}
-        {forecastRunId && <Button variant="link" size="sm" className="h-auto p-0" onClick={(e) => onDetails(e.currentTarget)}>Site details</Button>}
+        <Button variant="link" size="sm" className="h-auto p-0" onClick={(e) => onDetails(e.currentTarget)}>Site details</Button>
       </div>
 
       <div className="flex items-center justify-between gap-2 border-t border-border pt-2">

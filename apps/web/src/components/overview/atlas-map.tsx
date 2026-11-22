@@ -81,7 +81,7 @@ const distance = (route: MapRoute) =>
 export const routeLabel = (route: MapRoute) =>
   route.method === "straight_line_estimate" && route.road_miles !== null ? `≈ ${distance(route)}` : distance(route);
 /** The routes list's words: the estimate is named as `route-list.tsx` names it. */
-const routeText = (route: MapRoute) => `${distance(route)}${route.method === "straight_line_estimate" ? `, ${routeMethodLabel(route)}` : ""}`;
+export const routeText = (route: MapRoute) => `${distance(route)}${route.method === "straight_line_estimate" ? `, ${routeMethodLabel(route)}` : ""}`;
 const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, gap: 4 }; // 11 px text, measured generously so a box never undercounts
 const sameTrip = (a: MapRoute, b: MapRoute) => a.method === b.method && a.travel_days === b.travel_days
   && (a.road_miles === null || b.road_miles === null ? a.road_miles === b.road_miles : Number(a.road_miles) === Number(b.road_miles));

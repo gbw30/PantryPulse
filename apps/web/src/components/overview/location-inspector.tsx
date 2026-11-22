@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { routeText } from "./atlas-map";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { vocabularyFor } from "@/lib/mode-vocabulary";
@@ -10,7 +11,20 @@ import { formatUnits, pluralize } from "@/lib/units";
 type Location = Schema["LocationSummary"];
 type Product = Schema["LocationProjection"]["products"][number];
 type Load = { status: "loading" } | { status: "error"; code: string } | { status: "ready"; projection: Schema["LocationProjection"] };
-type Props = { network: Network; forecastRunId: string; location: Location; onClose: () => void; /** The ranking row's driving product, listed first. */ drivingProductId?: string };
+type Route = Schema["RouteEntry"];
+type Props = {
+  network: Network;
+  /** Null before the network's first forecast run: the place and its routes, and "No forecast yet" for the days. */
+  forecastRunId: string | null;
+  location: Location;
+  onClose: () => void;
+  /** The ranking row's driving product, listed first. */
+  drivingProductId?: string;
+  /** With no forecast run: this location's enabled routes, or null while they are unavailable. */
+  routes?: Route[] | null;
+  /** A location's display name from its ID. */
+  label?: (id: string) => string;
+};
 
 const DONATIONS = "Donations (forecast, not confirmed)";
 const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -77,13 +91,15 @@ export function useEscapeToClose(onClose: () => void, enabled = true) {
 }
 
 /** v1 site inspector (V1-SPEC §6.6) on LocationProjection: per product, in each product's own unit. */
-export function LocationInspector({ network, forecastRunId, location, onClose, drivingProductId }: Props) {
+export function LocationInspector({ network, forecastRunId, location, onClose, drivingProductId, routes = null, label = (id) => id }: Props) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const routesId = useId();
   useEffect(() => { heading.current?.focus(); }, []);
   useEscapeToClose(onClose);
   useEffect(() => {
+    if (!forecastRunId) return; // nothing projected yet: never ask
     let active = true;
     networkApi.projection(network.id, forecastRunId, location.location_id).then(
       (projection) => { if (active) setLoad({ status: "ready", projection }); },
@@ -101,17 +117,37 @@ export function LocationInspector({ network, forecastRunId, location, onClose, d
         </div>
         <Button type="button" variant="ghost" size="icon" aria-label="Close inspector" onClick={onClose}><X aria-hidden="true" /></Button>
       </div>
+      {!forecastRunId ? (
+        // Spec §4.12: Site details still works with no forecast; projected days are never shown as 0 or an empty table.
+        <>
+          <div className="grid gap-0.5">
+            <p className="text-sm font-medium">No forecast yet</p>
+            <p className="text-xs text-muted-foreground">Projected days per product appear here after a forecast run.</p>
+          </div>
+          <div className="grid gap-1">
+            <p id={routesId} className="text-sm font-medium">Supply routes</p>
+            {routes === null ? <p className="text-xs text-muted-foreground">Supply routes unavailable.</p>
+              : routes.length === 0 ? <p className="text-xs text-muted-foreground">No supply route reaches this location.</p>
+              : (
+                <ul aria-labelledby={routesId} className="grid text-xs tabular-nums">
+                  {routes.map((r) => <li key={`${r.from_location_id}→${r.to_location_id}`} className="border-t border-border py-1">{label(r.from_location_id)} to {label(r.to_location_id)}: {routeText(r)}</li>)}
+                </ul>
+              )}
+          </div>
+        </>
+      ) : (
       <p className="text-xs text-muted-foreground">
         Forecast run {forecastRunId.slice(0, 8)}. Forecasts are projections. Each product stays in its own unit and is never added to another.
       </p>
-      {load.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading the projection…</p>}
-      {load.status === "error" && (
+      )}
+      {forecastRunId && load.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading the projection…</p>}
+      {forecastRunId && load.status === "error" && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
           Projection unavailable ({load.code.replaceAll("_", " ").toLowerCase()}).
           <Button variant="outline" size="sm" onClick={() => { setLoad({ status: "loading" }); setAttempt((n) => n + 1); }}>Retry</Button>
         </div>
       )}
-      {load.status === "ready" && (load.projection.products.length === 0
+      {forecastRunId && load.status === "ready" && (load.projection.products.length === 0
         ? <p className="text-sm">No product is projected at this location.</p>
         // The driving product first (W4-03 ux-critic #5); the rest keep the API's order.
         : [...load.projection.products].sort((a, b) => Number(b.product_id === drivingProductId) - Number(a.product_id === drivingProductId))

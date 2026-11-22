@@ -37,6 +37,21 @@ it("shows each product in its own unit, unknown days as unknown, and no totals",
   expect(region).toHaveTextContent("Forecasts are projections.");
 });
 
+// W5A-10d U2: before the first forecast run, Site details shows the place and its routes, and "No forecast yet" where
+// the projected days would go; it never asks for a projection.
+it("with no forecast run, shows the place and its routes, No forecast yet, and asks for no projection", () => {
+  const read = vi.spyOn(networkApi, "projection");
+  const route = example("RouteList").routes[0]; // HUB-N → P-12, a straight-line estimate
+  render(<LocationInspector network={network} forecastRunId={null} location={location} onClose={vi.fn()} routes={[route]} label={(id) => `Site ${id}`} />);
+  const region = screen.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
+  expect(within(region).getByText("Pantry · P-12 · Gainesville, FL · no coordinates, so not on the map")).toBeVisible();
+  expect(within(region).getByText("No forecast yet", { exact: true })).toBeVisible();
+  expect(within(within(region).getByRole("list", { name: "Supply routes" })).getByRole("listitem")).toHaveTextContent("Site HUB-N to Site P-12: 42 mi · 1 day, straight-line estimate");
+  expect(within(region).queryByRole("table")).toBeNull();
+  expect(within(region).queryByText("Loading the projection…")).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
+
 it("a projection the server can't give yet says so, with a retry, and close hands focus back", async () => {
   vi.spyOn(networkApi, "projection").mockRejectedValueOnce(new ApiError("NOT_IMPLEMENTED", 501)).mockResolvedValueOnce(projection);
   const onClose = vi.fn();

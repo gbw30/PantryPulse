@@ -120,7 +120,7 @@ export function OverviewScreen({ network }: { network: Network }) {
   }));
   const location = selected ? byId.get(selected) : undefined;
   const panelSite = listView && selected ? siteRows.find((r) => r.locationId === selected) : undefined;
-  const inspected = forecastRunId && location && details ? location : undefined;
+  const inspected = location && details ? location : undefined;
   // Prev/Next follow the list as shown (its sort and search), or the whole list for a site the search leaves out.
   const order = (q: string) => Object.values(arrangeSites(siteRows, { sort, query: q })).flat().map((r) => r.locationId).filter((id) => byId.has(id));
   const filtered = order(query);
@@ -269,10 +269,11 @@ export function OverviewScreen({ network }: { network: Network }) {
             )}
           </div>
         )}
-        {inspected && forecastRunId && (
+        {inspected && (
           <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
             <LocationInspector key={inspected.location_id} network={network} forecastRunId={forecastRunId} location={inspected} onClose={closeDetails}
-              drivingProductId={ranked?.rows.find((r) => r.location_id === inspected.location_id)?.driving_product_id} />
+              drivingProductId={ranked?.rows.find((r) => r.location_id === inspected.location_id)?.driving_product_id} label={label}
+              routes={routes.status === "ready" ? routes.value.routes.filter((r) => !r.disabled && (r.from_location_id === inspected.location_id || r.to_location_id === inspected.location_id)) : null} />
           </div>
         )}
       </div>
