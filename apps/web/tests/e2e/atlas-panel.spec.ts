@@ -144,6 +144,35 @@ test("@V1-A13 Prev and Next follow the current sort, the map follows, and Back t
   await expect(panelOf(page, "P-12").getByRole("button", { name: "Previous site" })).toBeDisabled();
 });
 
+test("@V1-A20 Prev and Next keep focus at the ends of the list and can't step past them", async ({ page }) => {
+  await open(page);
+  await row(page, "P-21").click();
+  const panel = page.getByRole("region", { name: /^Site panel · / });
+  const next = panel.getByRole("button", { name: "Next site" });
+  await next.focus();
+  for (const i of [2, 3, 4, 5]) {
+    await page.keyboard.press("Enter");
+    await expect(panel.getByText(`${i} of 5`)).toBeVisible();
+  }
+  await expect(next).toBeFocused(); // not dropped to the body as the last site comes up
+  await expect(next).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText("5 of 5")).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+
+  const prev = panel.getByRole("button", { name: "Previous site" });
+  await prev.focus();
+  for (const i of [4, 3, 2, 1]) {
+    await page.keyboard.press("Enter");
+    await expect(panel.getByText(`${i} of 5`)).toBeVisible();
+  }
+  await expect(prev).toBeFocused();
+  await expect(prev).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText("1 of 5")).toBeVisible();
+  await expect(panelOf(page, "P-21")).toBeVisible();
+});
+
 test("@V1-A20 Escape returns to the list with focus on the row or the marker that opened the panel", async ({ page }) => {
   const sites = await open(page);
   await row(page, "P-12").click();

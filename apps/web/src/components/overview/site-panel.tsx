@@ -132,9 +132,12 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, index
       </div>
 
       <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
-        <Button variant="ghost" size="sm" aria-label="Previous site" disabled={index === 0} onClick={() => onStep(-1)}><ChevronLeft aria-hidden="true" />Prev</Button>
+        {/* At an end the step stays focusable (aria-disabled, a no-op): disabling the focused button would drop focus to the page. */}
+        <Button variant="ghost" size="sm" aria-label="Previous site" aria-disabled={index === 0 || undefined} className="aria-disabled:opacity-50"
+          onClick={() => { if (index > 0) onStep(-1); }}><ChevronLeft aria-hidden="true" />Prev</Button>
         <span aria-live="polite" className="text-xs text-muted-foreground tabular-nums">{index + 1} of {count}</span>
-        <Button variant="ghost" size="sm" aria-label="Next site" disabled={index === count - 1} onClick={() => onStep(1)}>Next<ChevronRight aria-hidden="true" /></Button>
+        <Button variant="ghost" size="sm" aria-label="Next site" aria-disabled={index === count - 1 || undefined} className="aria-disabled:opacity-50"
+          onClick={() => { if (index < count - 1) onStep(1); }}>Next<ChevronRight aria-hidden="true" /></Button>
       </div>
     </section>
   );
