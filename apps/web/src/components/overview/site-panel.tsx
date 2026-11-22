@@ -35,6 +35,8 @@ type Props = {
   row: Row | undefined;
   mode: Schema["DangerRanking"]["mode"];
   role: Schema["LocationSummary"]["role"] | undefined;
+  /** The projection's day count (the overview's horizon); null while unknown. */
+  days: number | null;
   /** This site's place in the list's current order (0-based). */
   index: number;
   count: number;
@@ -51,7 +53,7 @@ type Props = {
  * sentence on the driving product, its 7-day projection as a chart with a table alternative, the other products at
  * risk in their own units, the way to the suggested transfers, Site details, and Prev/Next in the list's order.
  */
-export function SitePanel({ network, forecastRunId, site, row, mode, role, index, count, onStep, onBack, onDetails, detailsOpen }: Props) {
+export function SitePanel({ network, forecastRunId, site, row, mode, role, days, index, count, onStep, onBack, onDetails, detailsOpen }: Props) {
   const [asTable, setAsTable] = useState(false);
   const [load, setLoad] = useState<Load | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -91,7 +93,7 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, index
 
       {!row ? <p className="font-serif text-base">{site.subtitle}</p> : (
         <>
-          <p className="font-serif text-base leading-snug">{siteStory(row, site.name)}</p>
+          <p className="font-serif text-base leading-snug">{siteStory(row, site.name, days)}</p>
           {(retail || row.basis === "sales" || series?.basis === "sales") && (
             <div className="grid gap-0.5 text-xs text-muted-foreground">
               {retail && <p>{retailReason(row)}{role === "distribution_center" && <>. {DC_NOTE}.</>}</p>}

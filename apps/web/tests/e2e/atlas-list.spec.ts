@@ -1,6 +1,6 @@
 // covers: V1-A13
 import { expect, test, type Page } from "@playwright/test";
-import { envelope, example, mockV1, publishedRun } from "./v1-mocks";
+import { example, mockV1, publishedRun } from "./v1-mocks";
 
 // Mocked against packages/contracts/examples/v1 (DangerRanking, NetworkList, LocationList), cloned to reach one site per
 // group and one without coordinates: proves UI behavior, not the connected app.
@@ -22,13 +22,14 @@ locations.locations.push(
 );
 const name = Object.fromEntries(locations.locations.map((l) => [l.location_id, l.name]));
 
-async function open(page: Page) {
+async function open(page: Page, served = ranking) {
   await mockV1(page, {
     "GET networks": { body: { networks: [network] } },
     ...publishedRun(network, ranking.forecast_run_id),
-    [`GET networks/${network.id}/danger`]: { body: ranking },
+    [`GET networks/${network.id}/danger`]: { body: served },
     [`GET networks/${network.id}/locations`]: { body: locations },
-    [`GET networks/${network.id}/projection`]: { status: 404, body: envelope("NOT_FOUND") },
+    // The horizon (rows say "in 7 days") is the projection's day count; every example product has 7 days.
+    [`GET networks/${network.id}/projection`]: { body: example("LocationProjection") },
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/overview");
@@ -57,8 +58,8 @@ test("@V1-A13 Needs attention follows the API's rank order, with each row's band
   const sites = await open(page);
   const rows = sites.getByRole("list", { name: "Needs attention" }).getByRole("button");
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toHaveAccessibleName(`${name["P-21"]}, High danger. ICECRM · 18 each short from Nov 9`);
-  await expect(rows.nth(1)).toHaveAccessibleName(`${name["P-12"]}, High danger. WATER-24 · 55 cases short from Nov 8. Not on the map`);
+  await expect(rows.nth(0)).toHaveAccessibleName(`${name["P-21"]}, High danger. ICECRM · 18 each short in 7 days, from Nov 9`);
+  await expect(rows.nth(1)).toHaveAccessibleName(`${name["P-12"]}, High danger. WATER-24 · 55 cases short in 7 days, from Nov 8. Not on the map`);
   await expect(rows.nth(0).locator("svg[data-band-shape]")).toHaveAttribute("data-band-shape", "diamond");
 });
 
@@ -86,6 +87,21 @@ test("@V1-A13 a site without coordinates is in the list with Not on the map", as
   await expect(sites.getByRole("button", { name: new RegExp(`^${name["P-21"]},`) })).not.toContainText("Not on the map");
   await row.click();
   await expect(page.getByRole("region", { name: `Site panel · ${name["P-12"]}` })).toBeVisible();
+});
+
+test("@V1-A13 at 1280x720 each row's subtitle stays on one line in the 23rem column, the longest form included", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // The longest form: an expiry row, a long product code and a four-digit quantity in a plural unit.
+  const served = { ...ranking, mode: "RETAIL" as const, rows: ranking.rows.map((r) => (r.location_id === "P-21"
+    ? { ...r, reason: "expiry" as const, driving_product_id: "BEEF-GR-80", driving_units: 1200, unit: "lb" } : r)) };
+  const sites = await open(page, served);
+  const rows = sites.getByRole("list", { name: "Needs attention" }).getByRole("button");
+  await expect(rows.first()).toContainText("BEEF-GR-80 · 1,200 lbs expiring in 7 days, from Nov 9");
+  const lines = await rows.evaluateAll((buttons) => buttons.map((b) => {
+    const subtitle = b.querySelector(":scope > span:last-child > span:last-child") as HTMLElement;
+    return Math.round(subtitle.getBoundingClientRect().height / parseFloat(getComputedStyle(subtitle).lineHeight));
+  }));
+  expect(lines).toEqual([1, 1]);
 });
 
 test("@V1-A13 every location is reachable from the list", async ({ page }) => {

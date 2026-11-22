@@ -18,16 +18,18 @@ export const retailReason = (row: DangerRow) => row.reason === "expiry"
 // W3 §10: a DC sells nothing, so any stock it doesn't send out is projected to expire unsold.
 export const DC_NOTE = "A DC has no sales; stock it doesn't send out counts as expiring";
 
-/** The panel's one sentence (spec §4.3): the driving product, its quantity in its own unit, the problem and the day. */
-export function siteStory(row: DangerRow, siteName: string): string {
+/** The panel's one sentence (spec §4.3): the driving product, its total over the projection's `days` in its own unit,
+ *  the problem and the first day. `days` is the projection's day count; null while unknown, which says "in total". */
+export function siteStory(row: DangerRow, siteName: string, days: number | null): string {
   const product = row.driving_product_id;
-  // A null first day means nothing goes wrong in the ranking's 7-day horizon; never shown as 0 (Review Focus 3).
+  // A null first day means nothing goes wrong in the ranking's horizon; never shown as 0 (Review Focus 3).
   if (!row.first_deficit_date) {
-    return row.reason === "expiry" ? `No ${product} is projected to expire unsold in the next 7 days.` : `${siteName} has no ${product} shortfall in the next 7 days.`;
+    const within = days ? `in the next ${days} days` : "in this projection";
+    return row.reason === "expiry" ? `No ${product} is projected to expire unsold ${within}.` : `${siteName} has no ${product} shortfall ${within}.`;
   }
   const units = formatUnits(row.driving_units, row.unit);
-  const day = shortDate(row.first_deficit_date);
-  return row.reason === "expiry" ? `${units} of ${product} will expire unsold by ${day}.` : `${siteName} will be ${units} short of ${product} from ${day}.`;
+  const over = `${days ? `over the next ${days} days` : "in total"}, starting ${shortDate(row.first_deficit_date)}`;
+  return row.reason === "expiry" ? `${units} of ${product} will expire unsold ${over}.` : `${siteName} will be ${units} short of ${product} ${over}.`;
 }
 
 /** The driving product's days for the panel's chart: unmet for an unmet row, expiring unsold for an expiry row. Null

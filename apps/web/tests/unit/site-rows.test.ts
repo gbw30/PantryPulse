@@ -17,20 +17,26 @@ const place = (location_id: string, name: string, over: Partial<Location> = {}):
 
 describe("rowSubtitle", () => {
   it("names the product, its units and the first day short", () => {
-    expect(rowSubtitle(dangerRow({}))).toBe("ICECRM · 18 each short from Nov 15");
+    expect(rowSubtitle(dangerRow({}), 7)).toBe("ICECRM · 18 each short in 7 days, from Nov 15");
   });
 
-  it("says expiring by the first day for an expiry row", () => {
-    expect(rowSubtitle(dangerRow({ reason: "expiry", driving_product_id: "BEEF-GR", driving_units: 595, unit: "lb" }))).toBe("BEEF-GR · 595 lbs expiring by Nov 15");
+  it("says expiring in the window from the first day for an expiry row", () => {
+    expect(rowSubtitle(dangerRow({ reason: "expiry", driving_product_id: "BEEF-GR", driving_units: 595, unit: "lb" }), 7)).toBe("BEEF-GR · 595 lbs expiring in 7 days, from Nov 15");
+  });
+
+  it("names the projection's own day count, and says in total while that count is unknown", () => {
+    expect(rowSubtitle(dangerRow({}), 14)).toBe("ICECRM · 18 each short in 14 days, from Nov 15");
+    expect(rowSubtitle(dangerRow({}), null)).toBe("ICECRM · 18 each short in total, from Nov 15");
+    expect(rowSubtitle(dangerRow({ first_deficit_date: null, driving_units: 0 }), null)).toBe("ICECRM · no shortfall in this projection");
   });
 
   it("a null first_deficit_date reads as no shortfall in the next 7 days, never 0 (Review Focus 3)", () => {
-    expect(rowSubtitle(dangerRow({ first_deficit_date: null, driving_units: 0 }))).toBe("ICECRM · no shortfall in the next 7 days");
+    expect(rowSubtitle(dangerRow({ first_deficit_date: null, driving_units: 0 }), 7)).toBe("ICECRM · no shortfall in the next 7 days");
   });
 
   it("formats quantities through formatUnits", () => {
-    expect(rowSubtitle(dangerRow({ driving_product_id: "WATER-24", driving_units: 1, unit: "case" }))).toBe("WATER-24 · 1 case short from Nov 15");
-    expect(rowSubtitle(dangerRow({ driving_product_id: "WATER-24", driving_units: 1200, unit: "case" }))).toBe("WATER-24 · 1,200 cases short from Nov 15");
+    expect(rowSubtitle(dangerRow({ driving_product_id: "WATER-24", driving_units: 1, unit: "case" }), 7)).toBe("WATER-24 · 1 case short in 7 days, from Nov 15");
+    expect(rowSubtitle(dangerRow({ driving_product_id: "WATER-24", driving_units: 1200, unit: "case" }), 7)).toBe("WATER-24 · 1,200 cases short in 7 days, from Nov 15");
   });
 });
 
@@ -58,11 +64,11 @@ describe("buildSiteRows", () => {
   ];
 
   it("groups high as attention, medium as watch and low as ok, with rank, product and first date", () => {
-    const rows = buildSiteRows({ locations, ranking, hasForecast: true });
+    const rows = buildSiteRows({ locations, ranking, hasForecast: true, days: 7 });
     const byId = new Map(rows.map((r) => [r.locationId, r]));
     expect(byId.get("P-12")).toEqual({
       locationId: "P-12", name: "Archer Road Pantry", group: "attention", band: "high", rank: 1,
-      subtitle: "WATER-24 · 55 cases short from Nov 8", productCode: "WATER-24", firstDate: "2026-11-08", onMap: false,
+      subtitle: "WATER-24 · 55 cases short in 7 days, from Nov 8", productCode: "WATER-24", firstDate: "2026-11-08", onMap: false,
     });
     expect(byId.get("P-20")).toMatchObject({ group: "watch", band: "medium", rank: 2, onMap: true });
     expect(byId.get("P-07")).toMatchObject({ group: "ok", band: "low", rank: 3, firstDate: null, subtitle: "RICE-5 · no shortfall in the next 7 days" });

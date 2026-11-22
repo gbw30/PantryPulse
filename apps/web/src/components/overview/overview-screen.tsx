@@ -100,7 +100,7 @@ export function OverviewScreen({ network }: { network: Network }) {
   // An empty ranking shows its message instead of a list or table (never an all-clear).
   const ranked = ranking && ranking.rows.length > 0 ? ranking : null;
   const horizon = useHorizon(network, forecastRunId, ranked ? [...ranked.rows].sort((a, b) => a.rank - b.rank)[0].location_id : null);
-  const rows = ranked ? buildSiteRows({ locations, ranking: ranked.rows, hasForecast: true }) : [];
+  const rows = ranked ? buildSiteRows({ locations, ranking: ranked.rows, hasForecast: true, days: horizon }) : [];
   const unranked = runs.status === "ready" && !current ? buildSiteRows({ locations, ranking: null, hasForecast: false }) : [];
   // The list's rows: the ranking's, or with no forecast run every site as not ranked, with its reason (spec §4.12).
   const siteRows = ranked ? rows : unranked;
@@ -227,7 +227,7 @@ export function OverviewScreen({ network }: { network: Network }) {
           )}
           {panelSite && (
             <SitePanel network={network} forecastRunId={forecastRunId} site={panelSite} row={ranked?.rows.find((r) => r.location_id === panelSite.locationId)}
-              mode={ranked?.mode ?? network.mode} role={byId.get(panelSite.locationId)?.role} index={index} count={sequence.length}
+              mode={ranked?.mode ?? network.mode} role={byId.get(panelSite.locationId)?.role} days={horizon} index={index} count={sequence.length}
               onStep={(delta) => { setSelected(sequence[index + delta]); setDetails(false); }} onBack={close}
               onDetails={(element) => { detailsOpener.current = element; setDetails(true); }} detailsOpen={details} />
           )}

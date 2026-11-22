@@ -1,5 +1,5 @@
 // covers: V1-A13
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -122,9 +122,10 @@ it("with no forecast yet, the presenter runs one from the ranking and the rankin
   expect(await screen.findByText("Run a forecast for this network to rank its locations by danger.")).toBeVisible();
   expect(networkApi.danger).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Run forecast" }));
+  // The Sites list is there before the run too (every site not ranked), so the new run shows as its ranking request.
+  await waitFor(() => expect(networkApi.danger).toHaveBeenCalledWith(retailNetwork.id, pantry.forecast_run_id));
   expect(await screen.findByRole("region", { name: "Sites" })).toBeVisible();
   expect(networkApi.submitForecast).toHaveBeenCalledWith(retailNetwork.id, { dataset_version_id: published.dataset_version_id });
-  expect(networkApi.danger).toHaveBeenCalledWith(retailNetwork.id, pantry.forecast_run_id);
   expect(screen.getByText("Forecast finished. The views below use the new run.")).toBeVisible();
   vi.restoreAllMocks();
 });
@@ -140,7 +141,7 @@ it("an expiry-driven Retail row says first expiry, never deficit, in the list an
   const ranking = retail();
   const expiry = { ...ranking.rows[0], first_deficit_date: "2026-11-08" };
   ranking.rows[0] = expiry;
-  expect(rowSubtitle(expiry)).toBe("YOGURT-6 · 30 trays expiring by Nov 8"); // the list row
+  expect(rowSubtitle(expiry, 7)).toBe("YOGURT-6 · 30 trays expiring in 7 days, from Nov 8"); // the list row
   render(<DangerRanking ranking={ranking} />);
   const table = screen.getByRole("table", { name: /Danger ranking/ });
   expect(table).not.toHaveTextContent(/deficit/i);

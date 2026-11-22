@@ -13,12 +13,13 @@ const GROUP: Record<DangerRow["band"], SiteGroup> = { high: "attention", medium:
 const NO_FORECAST = "No forecast yet";
 const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-/** "ICECRM · 18 each short from Nov 15": the driving product, its units in its own unit, and the first day. */
-export function rowSubtitle(row: DangerRow): string {
-  // A null first day means nothing runs short in the ranking's 7-day horizon; never shown as 0 (Review Focus 3).
-  if (!row.first_deficit_date) return `${row.driving_product_id} · no shortfall in the next 7 days`;
-  const what = row.reason === "expiry" ? "expiring by" : "short from";
-  return `${row.driving_product_id} · ${formatUnits(row.driving_units, row.unit)} ${what} ${shortDate(row.first_deficit_date)}`;
+/** "ICECRM · 18 each short in 7 days, from Nov 15": the driving product, its total over the projection's `days` in its
+ *  own unit, and the first day. `days` is the projection's day count; null while unknown, which says "in total". */
+export function rowSubtitle(row: DangerRow, days: number | null): string {
+  // A null first day means nothing runs short in the ranking's horizon; never shown as 0 (Review Focus 3).
+  if (!row.first_deficit_date) return `${row.driving_product_id} · no shortfall ${days ? `in the next ${days} days` : "in this projection"}`;
+  const what = row.reason === "expiry" ? "expiring" : "short";
+  return `${row.driving_product_id} · ${formatUnits(row.driving_units, row.unit)} ${what} ${days ? `in ${days} days` : "in total"}, from ${shortDate(row.first_deficit_date)}`;
 }
 
 /** Why the ranking gave a location no row (spec §4.12): unknown is never zero. */
@@ -29,7 +30,7 @@ export function notRankedReason(loc: Location, hasForecast: boolean): "Hub: no d
 
 /** One row per location: ranked rows in their band's group, the rest in not_ranked with the reason. A ranked row whose
  *  location isn't listed (the location list failed) keeps its ID as its name and is off the map. */
-export function buildSiteRows({ locations, ranking, hasForecast }: { locations: Location[]; ranking: DangerRow[] | null; hasForecast: boolean }): SiteRow[] {
+export function buildSiteRows({ locations, ranking, hasForecast, days = null }: { locations: Location[]; ranking: DangerRow[] | null; hasForecast: boolean; days?: number | null }): SiteRow[] {
   const byId = new Map(locations.map((l) => [l.location_id, l]));
   const onMap = (l: Location | undefined) => !!l && l.latitude !== null && l.longitude !== null;
   const ranked = new Set<string>();
@@ -38,7 +39,7 @@ export function buildSiteRows({ locations, ranking, hasForecast }: { locations: 
     const l = byId.get(r.location_id);
     return {
       locationId: r.location_id, name: l?.name ?? r.location_id, group: GROUP[r.band], band: r.band, rank: r.rank,
-      subtitle: rowSubtitle(r), productCode: r.driving_product_id, firstDate: r.first_deficit_date, onMap: onMap(l),
+      subtitle: rowSubtitle(r, days), productCode: r.driving_product_id, firstDate: r.first_deficit_date, onMap: onMap(l),
     };
   });
   for (const l of locations) {

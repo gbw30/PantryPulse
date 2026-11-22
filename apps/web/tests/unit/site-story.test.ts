@@ -21,16 +21,22 @@ const projection = (...products: Product[]): Schema["LocationProjection"] => ({
 
 describe("siteStory", () => {
   it("an expiry row: the quantity in its own unit, the product and the day", () => {
-    expect(siteStory(dangerRow({ reason: "expiry", driving_product_id: "BEEF-GR", driving_units: 595, unit: "lb" }), "Orlando DC")).toBe("595 lbs of BEEF-GR will expire unsold by Nov 15.");
+    expect(siteStory(dangerRow({ reason: "expiry", driving_product_id: "BEEF-GR", driving_units: 595, unit: "lb" }), "Orlando DC", 7)).toBe("595 lbs of BEEF-GR will expire unsold over the next 7 days, starting Nov 15.");
   });
 
   it("an unmet row: the site, the quantity in its own unit, the product and the first day", () => {
-    expect(siteStory(dangerRow({}), "Haines City")).toBe("Haines City will be 18 each short of ICECRM from Nov 15.");
+    expect(siteStory(dangerRow({}), "Haines City", 7)).toBe("Haines City will be 18 each short of ICECRM over the next 7 days, starting Nov 15.");
+  });
+
+  it("names the projection's own day count, and says in total while that count is unknown", () => {
+    expect(siteStory(dangerRow({}), "Haines City", 14)).toBe("Haines City will be 18 each short of ICECRM over the next 14 days, starting Nov 15.");
+    expect(siteStory(dangerRow({}), "Haines City", null)).toBe("Haines City will be 18 each short of ICECRM in total, starting Nov 15.");
+    expect(siteStory(dangerRow({ first_deficit_date: null, driving_units: 0 }), "Haines City", null)).toBe("Haines City has no ICECRM shortfall in this projection.");
   });
 
   it("a null first day is never a zero or a date (Review Focus 3)", () => {
-    expect(siteStory(dangerRow({ first_deficit_date: null, driving_units: 0 }), "Haines City")).toBe("Haines City has no ICECRM shortfall in the next 7 days.");
-    expect(siteStory(dangerRow({ reason: "expiry", first_deficit_date: null, driving_units: 0 }), "Haines City")).toBe("No ICECRM is projected to expire unsold in the next 7 days.");
+    expect(siteStory(dangerRow({ first_deficit_date: null, driving_units: 0 }), "Haines City", 7)).toBe("Haines City has no ICECRM shortfall in the next 7 days.");
+    expect(siteStory(dangerRow({ reason: "expiry", first_deficit_date: null, driving_units: 0 }), "Haines City", 7)).toBe("No ICECRM is projected to expire unsold in the next 7 days.");
   });
 });
 

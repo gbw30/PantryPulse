@@ -66,7 +66,7 @@ test("@V1-A13 activating a row replaces the list with the site panel: band, stor
   await expect(panel.getByRole("heading", { name: name["P-12"], exact: true })).toBeVisible();
   await expect(panel.getByText("High danger", { exact: true })).toBeVisible();
   await expect(panel.locator("svg[data-band-shape]").first()).toHaveAttribute("data-band-shape", "diamond");
-  await expect(panel.getByText(`${name["P-12"]} will be 55 cases short of WATER-24 from Nov 8.`)).toBeVisible();
+  await expect(panel.getByText(`${name["P-12"]} will be 55 cases short of WATER-24 over the next 7 days, starting Nov 8.`)).toBeVisible();
   await expect(panel.getByText("Not on the map")).toBeVisible();
   const chart = panel.getByRole("figure");
   await expect(chart.locator("figcaption")).toContainText("WATER-24");
@@ -110,7 +110,7 @@ test("@V1-A13 a Retail DC panel keeps the DC note", async ({ page }) => {
   await open(page, { served, places });
   await row(page, "P-12").click();
   const panel = panelOf(page, "P-12");
-  await expect(panel.getByText("55 cases of WATER-24 will expire unsold by Nov 8.")).toBeVisible();
+  await expect(panel.getByText("55 cases of WATER-24 will expire unsold over the next 7 days, starting Nov 8.")).toBeVisible();
   await expect(panel).toContainText("A DC has no sales; stock it doesn't send out counts as expiring");
 });
 
