@@ -62,7 +62,10 @@ type Props = {
  * screen readers, the site name, and one line on the driving product in its own unit.
  */
 export function SiteListPanel({ rows, query, onQueryChange, sort, onSortChange, selectedId, onSelect, canSelect = () => true }: Props) {
-  const [open, setOpen] = useState(CLOSED);
+  // With no forecast nothing is ranked (spec §4.12): Not ranked opens, and there is no summary (it would read as an
+  // all-clear) and no sort by danger.
+  const anyRanked = rows.some((r) => r.group !== "not_ranked");
+  const [open, setOpen] = useState(anyRanked ? CLOSED : ALL_OPEN);
   // A site chosen elsewhere (a marker, or the panel's Prev/Next) opens its group, so its row can take focus back.
   const [shownId, setShownId] = useState(selectedId);
   if (selectedId !== shownId) {
@@ -78,7 +81,7 @@ export function SiteListPanel({ rows, query, onQueryChange, sort, onSortChange, 
 
   return (
     <section aria-label="Sites" className="grid min-w-0 content-start gap-3">
-      <div className="grid gap-1">
+      {anyRanked && <div className="grid gap-1">
         <p className="font-serif text-[22px] leading-tight font-medium">{headline}</p>
         {/* The sort shares the horizon line, so the first rows stay in the first view at 1280×720. */}
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -95,7 +98,7 @@ export function SiteListPanel({ rows, query, onQueryChange, sort, onSortChange, 
             </Select>
           </div>
         </div>
-      </div>
+      </div>}
       <div className="relative">
         <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" aria-label="Search sites or product codes" placeholder="Search sites or product codes" value={query}

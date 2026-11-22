@@ -28,7 +28,8 @@ const shown = (value: number | null) => (value === null ? "no data" : value.toLo
 
 type Props = {
   network: Network;
-  forecastRunId: string;
+  /** Null before the network's first forecast run: every site is then not ranked, and Site details has nothing to show. */
+  forecastRunId: string | null;
   site: SiteRow;
   /** The ranking's row for this site; absent for a site that is not ranked. */
   row: Row | undefined;
@@ -59,7 +60,7 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, index
   useEscapeToClose(onBack, !detailsOpen);
   const ranked = row !== undefined;
   useEffect(() => {
-    if (!ranked) return;
+    if (!ranked || !forecastRunId) return;
     let active = true; // Prev/Next can outrun a request: a late answer for another site is dropped.
     networkApi.projection(network.id, forecastRunId, site.locationId).then(
       (projection) => { if (active) setLoad({ id: site.locationId, status: "ready", projection }); },
@@ -128,7 +129,7 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, index
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {more > 0 && <Button variant="link" size="sm" className="h-auto p-0" onClick={(e) => onDetails(e.currentTarget)}>{more} more product{more === 1 ? "" : "s"}</Button>}
-        <Button variant="link" size="sm" className="h-auto p-0" onClick={(e) => onDetails(e.currentTarget)}>Site details</Button>
+        {forecastRunId && <Button variant="link" size="sm" className="h-auto p-0" onClick={(e) => onDetails(e.currentTarget)}>Site details</Button>}
       </div>
 
       <div className="flex items-center justify-between gap-2 border-t border-border pt-2">

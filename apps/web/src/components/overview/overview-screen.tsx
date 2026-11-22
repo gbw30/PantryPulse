@@ -102,13 +102,15 @@ export function OverviewScreen({ network }: { network: Network }) {
   const horizon = useHorizon(network, forecastRunId, ranked ? [...ranked.rows].sort((a, b) => a.rank - b.rank)[0].location_id : null);
   const rows = ranked ? buildSiteRows({ locations, ranking: ranked.rows, hasForecast: true }) : [];
   const unranked = runs.status === "ready" && !current ? buildSiteRows({ locations, ranking: null, hasForecast: false }) : [];
+  // The list's rows: the ranking's, or with no forecast run every site as not ranked, with its reason (spec §4.12).
+  const siteRows = ranked ? rows : unranked;
   const reasons = new Map([...rows, ...unranked].map((r) => [r.locationId, r.subtitle]));
   const bands = new Map(ranked ? ranked.rows.map((r) => [r.location_id, r.band]) : []);
   const unplaced = locations.filter((l) => l.latitude === null || l.longitude === null);
   const mapped = locations.length > unplaced.length;
   const listView = view === "list" || !ranked;
   // The list's search dims the sites it leaves out on the map.
-  const shown = ranked && listView && query.trim() ? new Set(Object.values(arrangeSites(rows, { sort: "danger", query })).flat().map((r) => r.locationId)) : null;
+  const shown = siteRows.length > 0 && listView && query.trim() ? new Set(Object.values(arrangeSites(siteRows, { sort: "danger", query })).flat().map((r) => r.locationId)) : null;
   const dimmedIds = shown ? new Set(locations.map((l) => l.location_id).filter((id) => !shown.has(id))) : undefined;
   const sites: MapSite[] = locations.map((l) => ({
     locationId: l.location_id, name: label(l.location_id), role: l.role, band: bands.get(l.location_id) ?? null,
@@ -116,10 +118,10 @@ export function OverviewScreen({ network }: { network: Network }) {
     notRankedReason: bands.has(l.location_id) ? undefined : reasons.get(l.location_id),
   }));
   const location = selected ? byId.get(selected) : undefined;
-  const panelSite = ranked && listView && selected ? rows.find((r) => r.locationId === selected) : undefined;
+  const panelSite = listView && selected ? siteRows.find((r) => r.locationId === selected) : undefined;
   const inspected = forecastRunId && location && details ? location : undefined;
   // Prev/Next follow the list as shown (its sort and search), or the whole list for a site the search leaves out.
-  const order = (q: string) => Object.values(arrangeSites(rows, { sort, query: q })).flat().map((r) => r.locationId).filter((id) => byId.has(id));
+  const order = (q: string) => Object.values(arrangeSites(siteRows, { sort, query: q })).flat().map((r) => r.locationId).filter((id) => byId.has(id));
   const filtered = order(query);
   const sequence = selected && filtered.includes(selected) ? filtered : order("");
   const index = selected ? sequence.indexOf(selected) : -1;
@@ -215,16 +217,17 @@ export function OverviewScreen({ network }: { network: Network }) {
               {viewSwitch}
             </div>
           )}
-          {ranked && listView && (
-            // The list stays mounted under a chosen site's panel (spec §4.2), so its groups and scroll are kept.
+          {siteRows.length > 0 && listView && (
+            // The list stays mounted under a chosen site's panel (spec §4.2), so its groups and scroll are kept; a new run
+            // starts it afresh (the first run's ranked groups don't inherit the open Not ranked group).
             <div hidden={panelSite !== undefined} className="min-w-0">
-              <SiteListPanel rows={rows} query={query} onQueryChange={setQuery} sort={sort} onSortChange={(s) => { setSort(s); saveSort(s); }}
+              <SiteListPanel key={forecastRunId ?? "no-run"} rows={siteRows} query={query} onQueryChange={setQuery} sort={sort} onSortChange={(s) => { setSort(s); saveSort(s); }}
                 selectedId={selected} onSelect={select} canSelect={(id) => byId.has(id)} />
             </div>
           )}
-          {panelSite && ranked && forecastRunId && (
-            <SitePanel network={network} forecastRunId={forecastRunId} site={panelSite} row={ranked.rows.find((r) => r.location_id === panelSite.locationId)}
-              mode={ranked.mode} role={byId.get(panelSite.locationId)?.role} index={index} count={sequence.length}
+          {panelSite && (
+            <SitePanel network={network} forecastRunId={forecastRunId} site={panelSite} row={ranked?.rows.find((r) => r.location_id === panelSite.locationId)}
+              mode={ranked?.mode ?? network.mode} role={byId.get(panelSite.locationId)?.role} index={index} count={sequence.length}
               onStep={(delta) => { setSelected(sequence[index + delta]); setDetails(false); }} onBack={close}
               onDetails={(element) => { detailsOpener.current = element; setDetails(true); }} detailsOpen={details} />
           )}

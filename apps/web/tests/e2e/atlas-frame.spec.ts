@@ -68,6 +68,28 @@ test("@V1-A20 with no forecast run, the list says No forecast yet with Run forec
   expect(calls.filter((c) => c.path.endsWith("/danger")), "no ranking is asked for without a run").toEqual([]);
 });
 
+test("@V1-A20 with no forecast run, every site is listed under Not ranked with its reason, and a row opens its panel (spec §4.12, §7)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const calls = await open(page, { [`GET networks/${network.id}/forecasts`]: { body: { network_id: network.id, runs: [] } } });
+  await expect(overview(page).getByRole("region", { name: "No forecast yet" })).toBeVisible();
+  const sites = overview(page).getByRole("region", { name: "Sites" });
+  const group = sites.getByRole("list", { name: "Not ranked" });
+  await expect(sites.getByRole("button", { name: /^Not ranked\b/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(group.getByRole("button")).toHaveCount(locations.locations.length);
+  for (const l of locations.locations) {
+    const reason = l.role === "hub" ? "Hub: no demand of its own" : "No forecast yet";
+    await expect(group.getByRole("button", { name: new RegExp(`^${l.name}, Not ranked\\. ${reason}`) })).toBeVisible();
+  }
+  // No all-clear: without a forecast nothing is said about attention.
+  await expect(sites.getByText(/need attention/)).toHaveCount(0);
+  const pantry = locations.locations.find((l) => l.role !== "hub")!;
+  await group.getByRole("button", { name: new RegExp(`^${pantry.name},`) }).click();
+  const panel = overview(page).getByRole("region", { name: `Site panel · ${pantry.name}` });
+  await expect(panel.getByText("No forecast yet")).toBeVisible();
+  await expect(panel.getByRole("figure")).toHaveCount(0);
+  expect(calls.filter((c) => c.path.endsWith("/danger") || c.path.endsWith("/projection")), "no ranking or projection without a run").toEqual([]);
+});
+
 test("@V1-A20 a failed ranking request shows an error with Retry, and Retry asks again", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   let fail = true;
