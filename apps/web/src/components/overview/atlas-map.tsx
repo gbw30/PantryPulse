@@ -65,8 +65,10 @@ const RANK = { high: 3, medium: 2, low: 1 } as const;
 const rank = (band: Band) => (band ? RANK[band] : 0);
 const BAND_LABEL = Object.fromEntries(DANGER_BANDS.map((b) => [b.band, b.label])) as Record<NonNullable<Band>, string>;
 const bandLabel = (band: Band) => (band ? BAND_LABEL[band] : "not ranked");
-// Shape and text carry the band; colour only reinforces it. Green is never a band colour.
-const BAND_STROKE = { high: "var(--pp-danger)", medium: "var(--pp-warning-fill)", low: "var(--pp-ink-muted)" } as const;
+// Shape and text carry the band; colour only reinforces it. Green is never a band colour. A cluster's outline keeps 3:1
+// on the land, full and faded (band-glyph-contrast.test.tsx): the amber fill is 2.06:1 there, so medium uses the darker
+// warning tone.
+const BAND_STROKE = { high: "var(--pp-danger)", medium: "var(--pp-warning)", low: "var(--pp-ink-muted)" } as const;
 const HUB_TAG: Partial<Record<MapSite["role"], string>> = { hub: "Hub", distribution_center: "DC" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -132,7 +134,7 @@ function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], s
   });
 }
 
-function ClusterGlyph({ band, count }: { band: Band; count: number }) {
+export function ClusterGlyph({ band, count }: { band: Band; count: number }) {
   const stroke = band ? BAND_STROKE[band] : "var(--pp-ink-muted)";
   const shape = { fill: "var(--pp-surface)", stroke, strokeWidth: 2.5, strokeLinejoin: "round" as const };
   return (
@@ -361,7 +363,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
           const selected = selectedId !== null && cluster.ids.includes(selectedId);
           const dimmed = !!dimmedIds && cluster.ids.every((id) => dimmedIds.has(id));
           // The search dim fades the whole button; the pick fades only the glyph, so the two never multiply and the ring,
-          // tag and focus name stay full strength. At 0.75 a circle, square or diamond edge keeps 3:1 on the land.
+          // tag and focus name stay full strength. At 0.75 every glyph's outline keeps 3:1 on the land.
           const faded = selectedId !== null && !dimmed && !cluster.ids.some((id) => fullStrength.has(id));
           if (cluster.ids.length > 1) {
             const name = `${cluster.ids.length} sites, worst: ${bandLabel(cluster.worst)}`;
@@ -382,9 +384,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
               title={site.notRankedReason ? `${name}: ${site.notRankedReason}` : name} style={{ left: x, top: y }}
               className={cn("group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-75")}
               onClick={(event) => onSelect(site.locationId, event.currentTarget)}>
-              {site.band ? <DangerBandGlyph band={site.band} size={16} /> : (
-                <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true" data-band-shape="square"><rect x="1.5" y="1.5" width="9" height="9" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" /></svg>
-              )}
+              <DangerBandGlyph band={site.band} size={16} />
               {selected && <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pp-action" />}
               {tag && <span aria-hidden="true" className="pointer-events-none absolute left-full rounded-sm bg-pp-surface/90 px-0.5 text-[10px] leading-tight font-bold text-pp-ink">{tag}</span>}
               {/* A keyboard-focused marker names its site; it opens toward the map's centre so the frame never clips it. */}

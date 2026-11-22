@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { DANGER_BANDS, DangerBandGlyph } from "./risk-legend";
-import { arrangeSites, summaryLine, type SiteGroup, type SiteRow, type SiteSort } from "./site-rows";
+import { arrangeSites, horizonText, summaryLine, type SiteGroup, type SiteRow, type SiteSort } from "./site-rows";
 
 const GROUPS: { group: SiteGroup; label: string }[] = [
   { group: "attention", label: "Needs attention" },
@@ -54,6 +54,8 @@ type Props = {
   onSelect(id: string, opener: HTMLElement): void;
   /** False for a ranked row whose location isn't listed (the location list failed); its row can't open a panel. */
   canSelect?(id: string): boolean;
+  /** The projection's day count (the rows' horizon); null while unknown. */
+  days: number | null;
 };
 
 /**
@@ -61,7 +63,7 @@ type Props = {
  * open; Watch, OK and Not ranked collapsed with a count). Each row is a button with the band's shape and its text for
  * screen readers, the site name, and one line on the driving product in its own unit.
  */
-export function SiteListPanel({ rows, query, onQueryChange, sort, onSortChange, selectedId, onSelect, canSelect = () => true }: Props) {
+export function SiteListPanel({ rows, query, onQueryChange, sort, onSortChange, selectedId, onSelect, canSelect = () => true, days }: Props) {
   // With no forecast nothing is ranked (spec §4.12): Not ranked opens, and there is no summary (it would read as an
   // all-clear) and no sort by danger.
   const anyRanked = rows.some((r) => r.group !== "not_ranked");
@@ -85,7 +87,7 @@ export function SiteListPanel({ rows, query, onQueryChange, sort, onSortChange, 
         <p className="font-serif text-[22px] leading-tight font-medium">{headline}</p>
         {/* The sort shares the horizon line, so the first rows stay in the first view at 1280×720. */}
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <p className="text-[13px] text-muted-foreground">Next 7 days{note && ` · ${note}`}</p>
+          <p className="text-[13px] text-muted-foreground">{horizonText(days)}{note && ` · ${note}`}</p>
           <div className="flex items-center gap-2 text-sm">
             <span id={`${id}-sort`} className="font-semibold text-muted-foreground">Sort</span>
             <Select value={sort} onValueChange={(value) => onSortChange(value as SiteSort)}>
@@ -144,7 +146,7 @@ function SiteRowButton({ row, selected, disabled, onSelect }: { row: SiteRow; se
     <button type="button" aria-label={name} aria-current={selected || undefined} disabled={disabled} data-site-id={row.locationId} onClick={(event) => onSelect(row.locationId, event.currentTarget)}
       className={cn("flex min-h-14 w-full items-start gap-2.5 border-t border-border px-1 py-3 text-left hover:bg-pp-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent",
         selected && "bg-pp-tint")}>
-      <span className="mt-1 inline-flex"><SiteBandGlyph band={row.band} /></span>
+      <span className="mt-1 inline-flex"><DangerBandGlyph band={row.band} /></span>
       <span className="grid min-w-0">
         <span className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-serif text-base font-medium">{row.name}</span>
@@ -153,12 +155,5 @@ function SiteRowButton({ row, selected, disabled, onSelect }: { row: SiteRow; se
         <span className="text-[13px] text-muted-foreground">{row.subtitle}</span>
       </span>
     </button>
-  );
-}
-
-/** The band's shape; a square for a site that is not ranked. */
-export function SiteBandGlyph({ band }: { band: SiteRow["band"] }) {
-  return band ? <DangerBandGlyph band={band} /> : (
-    <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden="true" data-band-shape="square" className="shrink-0"><rect x="2" y="2" width="10" height="10" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" /></svg>
   );
 }

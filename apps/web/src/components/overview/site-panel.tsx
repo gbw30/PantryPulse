@@ -12,10 +12,9 @@ import { ApiError, type Schema } from "@/lib/planning-api";
 import { pluralize } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { useEscapeToClose } from "./location-inspector";
-import { DANGER_BANDS } from "./risk-legend";
-import { SiteBandGlyph } from "./site-list-panel";
+import { DANGER_BANDS, DangerBandGlyph } from "./risk-legend";
 import type { SiteRow } from "./site-rows";
-import { DC_NOTE, drivingSeries, otherAtRisk, retailReason, scoreText, siteStory } from "./site-story";
+import { DC_NOTE, dayCount, drivingSeries, otherAtRisk, retailReason, scoreText, siteStory } from "./site-story";
 
 type Row = Schema["DangerRow"];
 type Projection = Schema["LocationProjection"];
@@ -85,7 +84,7 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, days,
       <div className="grid gap-1">
         <h3 ref={heading} tabIndex={-1} className="font-serif text-[22px] leading-tight font-medium outline-none">{site.name}</h3>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-          <span className="inline-flex items-center gap-1.5 font-medium"><SiteBandGlyph band={site.band} />{row ? BAND_LABEL[row.band] : "Not ranked"}</span>
+          <span className="inline-flex items-center gap-1.5 font-medium"><DangerBandGlyph band={site.band} />{row ? BAND_LABEL[row.band] : "Not ranked"}</span>
           {row && <span className="text-muted-foreground">{scoreText(row, mode)}</span>}
           {!site.onMap && <span className="text-xs text-muted-foreground">Not on the map</span>}
         </p>
@@ -149,7 +148,7 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, days,
 /** The driving product's 7 days: bars of projected unmet (or expiring unsold) in its unit. A null day draws no bar and
  *  is labelled "no data", never 0. No quantiles: the projection carries none (spec §6). */
 function DayChart({ series, product, asTable }: { series: Series; product: string; asTable: boolean }) {
-  const caption = `${product} · ${pluralize(series.unit)} ${series.kind === "short" ? "short" : "expiring unsold"} per day, next ${series.dates.length} days (projection)`;
+  const caption = `${product} · ${pluralize(series.unit)} ${series.kind === "short" ? "short" : "expiring unsold"} per day, next ${dayCount(series.dates.length)} (projection)`;
   // The axis names the month once (the first day, and any 1st), then day numbers: full dates run together at 390 px.
   // The table and the chart's text alternative keep every full date.
   const data = series.dates.map((date, i) => ({ date, day: shortDate(date), tick: i === 0 || date.endsWith("-01") ? shortDate(date) : String(Number(date.slice(8))), value: series.values[i] ?? null }));

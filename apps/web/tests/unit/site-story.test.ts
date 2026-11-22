@@ -20,6 +20,12 @@ const projection = (...products: Product[]): Schema["LocationProjection"] => ({
 });
 
 describe("siteStory", () => {
+  // W5A-10d U3: a one-day horizon says "1 day", never "1 days".
+  it("a horizon of 1 says 1 day, of 7 says 7 days", () => {
+    expect(siteStory(dangerRow({}), "Haines City", 1)).toBe("Haines City will be 18 each short of ICECRM over the next 1 day, starting Nov 15.");
+    expect(siteStory(dangerRow({ first_deficit_date: null, driving_units: 0 }), "Haines City", 1)).toBe("Haines City has no ICECRM shortfall in the next 1 day.");
+    expect(siteStory(dangerRow({}), "Haines City", 7)).toBe("Haines City will be 18 each short of ICECRM over the next 7 days, starting Nov 15.");
+  });
   it("an expiry row: the quantity in its own unit, the product and the day", () => {
     expect(siteStory(dangerRow({ reason: "expiry", driving_product_id: "BEEF-GR", driving_units: 595, unit: "lb" }), "Orlando DC", 7)).toBe("595 lbs of BEEF-GR will expire unsold over the next 7 days, starting Nov 15.");
   });

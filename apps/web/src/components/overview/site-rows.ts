@@ -1,6 +1,7 @@
 import type { Schema } from "@/lib/planning-api";
 import { formatUnits } from "@/lib/units";
 import type { Band } from "./cluster";
+import { dayCount } from "./site-story";
 
 type DangerRow = Schema["DangerRow"];
 type Location = Schema["LocationSummary"];
@@ -17,10 +18,13 @@ const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStri
  *  own unit, and the first day. `days` is the projection's day count; null while unknown, which says "in total". */
 export function rowSubtitle(row: DangerRow, days: number | null): string {
   // A null first day means nothing runs short in the ranking's horizon; never shown as 0 (Review Focus 3).
-  if (!row.first_deficit_date) return `${row.driving_product_id} · no shortfall ${days ? `in the next ${days} days` : "in this projection"}`;
+  if (!row.first_deficit_date) return `${row.driving_product_id} · no shortfall ${days ? `in the next ${dayCount(days)}` : "in this projection"}`;
   const what = row.reason === "expiry" ? "expiring" : "short";
-  return `${row.driving_product_id} · ${formatUnits(row.driving_units, row.unit)} ${what} ${days ? `in ${days} days` : "in total"}, from ${shortDate(row.first_deficit_date)}`;
+  return `${row.driving_product_id} · ${formatUnits(row.driving_units, row.unit)} ${what} ${days ? `in ${dayCount(days)}` : "in total"}, from ${shortDate(row.first_deficit_date)}`;
 }
+
+/** The list's horizon line: "Next 7 days" from the projection's day count, or no number while it loads. */
+export const horizonText = (days: number | null) => (days ? `Next ${dayCount(days)}` : "This projection");
 
 /** Why the ranking gave a location no row (spec §4.12): unknown is never zero. */
 export function notRankedReason(loc: Location, hasForecast: boolean): "Hub: no demand of its own" | "No forecast yet" | "Not scored" {

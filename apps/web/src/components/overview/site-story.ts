@@ -24,11 +24,11 @@ export function siteStory(row: DangerRow, siteName: string, days: number | null)
   const product = row.driving_product_id;
   // A null first day means nothing goes wrong in the ranking's horizon; never shown as 0 (Review Focus 3).
   if (!row.first_deficit_date) {
-    const within = days ? `in the next ${days} days` : "in this projection";
+    const within = days ? `in the next ${dayCount(days)}` : "in this projection";
     return row.reason === "expiry" ? `No ${product} is projected to expire unsold ${within}.` : `${siteName} has no ${product} shortfall ${within}.`;
   }
   const units = formatUnits(row.driving_units, row.unit);
-  const over = `${days ? `over the next ${days} days` : "in total"}, starting ${shortDate(row.first_deficit_date)}`;
+  const over = `${days ? `over the next ${dayCount(days)}` : "in total"}, starting ${shortDate(row.first_deficit_date)}`;
   return row.reason === "expiry" ? `${units} of ${product} will expire unsold ${over}.` : `${siteName} will be ${units} short of ${product} ${over}.`;
 }
 
@@ -43,7 +43,8 @@ export function drivingSeries(row: DangerRow, projection: Projection): { dates: 
 
 // The known days only: a null day is unknown, never 0, so it is counted apart and named, not added.
 const knownTotal = (values: (number | null)[] | null) => (values ?? []).reduce<number>((sum, v) => (v === null ? sum : sum + v), 0);
-const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+/** "1 day", "7 days". */
+export const dayCount = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
 /** The site's other products with a projected shortfall or expiry, or with days of no data: one line each, in that
  *  product's own unit. Days are added within one product only; nothing is added across products. A product with null
@@ -53,8 +54,8 @@ export function otherAtRisk(row: DangerRow, projection: Projection): { productCo
     const series = [[p.unmet, "short"], [p.expiring_unsold, "expiring unsold"]] as const; // a null series doesn't apply
     const missing = p.dates.filter((_, i) => series.some(([values]) => values?.[i] === null)).length;
     const parts = series.flatMap(([values, what]) => (knownTotal(values) > 0 ? [`${formatUnits(knownTotal(values), p.unit)} ${what}`] : []));
-    const line = parts.length > 0 ? `${parts.join(" · ")}${missing ? ` (${days(missing)} no data)` : ""}`
-      : missing === p.dates.length ? "no data" : missing ? `${days(missing)} no data` : "";
+    const line = parts.length > 0 ? `${parts.join(" · ")}${missing ? ` (${dayCount(missing)} no data)` : ""}`
+      : missing === p.dates.length ? "no data" : missing ? `${dayCount(missing)} no data` : "";
     return line ? [{ productCode: p.product_id, line }] : [];
   });
 }
