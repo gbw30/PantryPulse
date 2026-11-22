@@ -360,14 +360,14 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
           const { x, y } = screen(cluster);
           const selected = selectedId !== null && cluster.ids.includes(selectedId);
           const dimmed = !!dimmedIds && cluster.ids.every((id) => dimmedIds.has(id));
-          // The search dim fades the whole button; the pick fades only the glyph (0.7 keeps its outline visible in
-          // light and dark), so the two never multiply and the ring, tag and focus name stay full strength.
+          // The search dim fades the whole button; the pick fades only the glyph, so the two never multiply and the ring,
+          // tag and focus name stay full strength. At 0.75 a circle, square or diamond edge keeps 3:1 on the land.
           const faded = selectedId !== null && !dimmed && !cluster.ids.some((id) => fullStrength.has(id));
           if (cluster.ids.length > 1) {
             const name = `${cluster.ids.length} sites, worst: ${bandLabel(cluster.worst)}`;
             return (
               <button key={cluster.ids.join(" ")} type="button" aria-label={name} data-faded={faded || undefined} title={`${name}. Zooms in until they separate.`} style={{ left: x, top: y }}
-                className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-70")}
+                className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-75")}
                 onClick={() => split(cluster)}>
                 <ClusterGlyph band={cluster.worst} count={cluster.ids.length} />
                 {selected && <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pp-action" />}
@@ -380,7 +380,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
           return (
             <button key={site.locationId} type="button" aria-label={name} aria-current={selected || undefined} data-faded={faded || undefined}
               title={site.notRankedReason ? `${name}: ${site.notRankedReason}` : name} style={{ left: x, top: y }}
-              className={cn("group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-70")}
+              className={cn("group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-75")}
               onClick={(event) => onSelect(site.locationId, event.currentTarget)}>
               {site.band ? <DangerBandGlyph band={site.band} size={16} /> : (
                 <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true" data-band-shape="square"><rect x="1.5" y="1.5" width="9" height="9" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" /></svg>
