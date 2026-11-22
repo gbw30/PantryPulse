@@ -65,6 +65,27 @@ describe("usePanZoom", () => {
     expect(result.current.transform).toEqual({ x: 400 - 100 * 4, y: 300 - 50 * 4, k: 4 });
   });
 
+  it("centreOn centres a map point at the current zoom, never zoomed out past the fitted view", () => {
+    reducedMotion(true);
+    const { result } = renderHook(() => usePanZoom({ minK: 0.5, maxK: 8 }));
+    act(() => { result.current.bind.ref(sizedDiv()); });
+    act(() => result.current.zoomBy(0.5)); // zoomed out past the fit
+    act(() => result.current.centreOn({ x: 100, y: 50 }));
+    expect(result.current.transform).toEqual({ x: 400 - 100, y: 300 - 50, k: 1 });
+    act(() => result.current.zoomBy(3));
+    act(() => result.current.centreOn({ x: 100, y: 50 }));
+    expect(result.current.transform).toEqual({ x: 400 - 300, y: 300 - 150, k: 3 });
+  });
+
+  it("flyTo and centreOn keep their identity across renders, so an effect can depend on them", () => {
+    const { result, rerender } = renderHook(() => usePanZoom({ minK: 0.5, maxK: 8 }));
+    const { flyTo, centreOn } = result.current;
+    act(() => result.current.zoomBy(2));
+    rerender();
+    expect(result.current.flyTo).toBe(flyTo);
+    expect(result.current.centreOn).toBe(centreOn);
+  });
+
   it("flyTo with motion allowed moves over a short finite animation and ends on the target", () => {
     reducedMotion(false);
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });

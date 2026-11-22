@@ -152,7 +152,7 @@ function ClusterGlyph({ band, count }: { band: Band; count: number }) {
  * from another origin. The first view fits every placed site; a site with no coordinates is counted, never guessed.
  */
 export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, animateRoutes, onShowAllRoutesChange, label = "Site map", className, dimmedIds }: Props) {
-  const { transform: t, bind, zoomBy, panBy, fitAll, flyTo } = usePanZoom({ minK: MIN_K, maxK: MAX_K });
+  const { transform: t, bind, zoomBy, panBy, fitAll, flyTo, centreOn } = usePanZoom({ minK: MIN_K, maxK: MAX_K });
   const bindRef = bind.ref;
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [basemap, setBasemap] = useState<Basemap | "error" | null>(null);
@@ -191,6 +191,16 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
     return fitSites(points, { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height }, PADDING_PX);
   }, [placeKey, size]);
 
+  // Picking a site (list row, marker, Prev/Next) centres it (spec §4.1, §4.2); a site with no coordinates is not placed,
+  // so the map stays where it is (Review Focus 2). Keyed on the pick, so a resize or a re-render never re-flies.
+  const flownFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fit || selectedId === flownFor.current) return;
+    flownFor.current = selectedId;
+    const site = fit.placed.find((p) => p.locationId === selectedId);
+    if (site) centreOn(site);
+  }, [selectedId, fit, centreOn]);
+
   const paths = useMemo(() => {
     if (!fit || !size || !basemap || basemap === "error") return null;
     // Drop geometry far outside the view; panning up to two views away (or zooming out to MIN_K) still shows land.
@@ -207,6 +217,8 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
   }, [fit, bandKey, t.k]);
 
   const byId = new Map(sites.map((s) => [s.locationId, s]));
+  // With a site picked, the markers off its enabled routes fade (opacity only; shape and text stay).
+  const fullStrength = new Set(selectedId === null ? [] : [selectedId, ...routes.flatMap((r) => (!r.disabled && touches(r, selectedId) ? [r.from_location_id, r.to_location_id] : []))]);
   const unplaced = sites.length - located.length;
   const screen = (c: Cluster) => ({ x: c.x + t.x, y: c.y + t.y });
   const markerBoxes: Box[] = clusters.map((c) => {
@@ -293,6 +305,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
         ref={surface}
         role="group"
         aria-label="Map view: drag or use the arrow keys to pan, + and − to zoom"
+        data-transform={`${t.x.toFixed(1)} ${t.y.toFixed(1)} ${t.k.toFixed(3)}`}
         tabIndex={0}
         onKeyDown={onKeyDown}
         style={{
@@ -347,11 +360,14 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
           const { x, y } = screen(cluster);
           const selected = selectedId !== null && cluster.ids.includes(selectedId);
           const dimmed = !!dimmedIds && cluster.ids.every((id) => dimmedIds.has(id));
+          // The search dim fades the whole button; the pick fades only the glyph (0.7 keeps its outline visible in
+          // light and dark), so the two never multiply and the ring, tag and focus name stay full strength.
+          const faded = selectedId !== null && !dimmed && !cluster.ids.some((id) => fullStrength.has(id));
           if (cluster.ids.length > 1) {
             const name = `${cluster.ids.length} sites, worst: ${bandLabel(cluster.worst)}`;
             return (
-              <button key={cluster.ids.join(" ")} type="button" aria-label={name} title={`${name}. Zooms in until they separate.`} style={{ left: x, top: y }}
-                className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35")}
+              <button key={cluster.ids.join(" ")} type="button" aria-label={name} data-faded={faded || undefined} title={`${name}. Zooms in until they separate.`} style={{ left: x, top: y }}
+                className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-70")}
                 onClick={() => split(cluster)}>
                 <ClusterGlyph band={cluster.worst} count={cluster.ids.length} />
                 {selected && <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pp-action" />}
@@ -362,9 +378,9 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
           const name = `${site.name}, ${bandLabel(site.band)}`;
           const tag = site.band ? HUB_TAG[site.role] : undefined;
           return (
-            <button key={site.locationId} type="button" aria-label={name} aria-current={selected || undefined}
+            <button key={site.locationId} type="button" aria-label={name} aria-current={selected || undefined} data-faded={faded || undefined}
               title={site.notRankedReason ? `${name}: ${site.notRankedReason}` : name} style={{ left: x, top: y }}
-              className={cn("group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35")}
+              className={cn("group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-70")}
               onClick={(event) => onSelect(site.locationId, event.currentTarget)}>
               {site.band ? <DangerBandGlyph band={site.band} size={16} /> : (
                 <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true" data-band-shape="square"><rect x="1.5" y="1.5" width="9" height="9" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" /></svg>
