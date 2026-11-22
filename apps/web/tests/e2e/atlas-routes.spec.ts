@@ -112,6 +112,22 @@ test("@V1-A20 Layers → All supply routes draws every enabled route, static", a
   await expect(lines(map)).toHaveCount(0);
 });
 
+test("@V1-A20 with All supply routes on, labels name only the picked site's routes, or none with no pick; the list names all", async ({ page }) => {
+  const { map } = await open(page, { routeList: { ...routes, routes: [...routes.routes, route("P-20", "P-21", "9.0", 1)] } });
+  await map.getByRole("button", { name: "Layers" }).click();
+  await map.getByRole("checkbox", { name: "All supply routes" }).check();
+  await expect(lines(map)).toHaveCount(4);
+  const listed = map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem");
+  await expect(listed).toHaveCount(4);
+  await expect(map.locator("[data-route-label]")).toHaveCount(0);
+  await map.getByRole("button", { name: marker("P-20") }).click();
+  await expect(map.locator("[data-route-label]").first()).toBeVisible();
+  const labelled = await map.locator("[data-route-label]").evaluateAll((els) => els.map((e) => e.getAttribute("data-route-label")!));
+  expect(labelled.filter((key) => !key.split("→").includes("P-20")), "labels only on P-20's routes").toEqual([]);
+  await expect(lines(map)).toHaveCount(4);
+  await expect(listed).toHaveCount(4);
+});
+
 test("@V1-A20 with the default settings no animation loops, with a site picked and every route shown", async ({ page }) => {
   const { map } = await open(page);
   await map.getByRole("button", { name: marker("H-1") }).click();
