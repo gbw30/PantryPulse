@@ -284,7 +284,8 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 1280, height: 720
     await map.getByRole("button", { name: STAR_MARKER }).click();
     await expect(lines(map)).toHaveCount(8);
     const fits = await labelFit(map);
-    expect(fits.length, "most spokes keep their label: the check is not vacuous").toBeGreaterThanOrEqual(4);
+    // A floor, so dropping every label never passes; at 1024 the legend under the map leaves room for 3 of the 8.
+    expect(fits.length, "spokes keep their label: the check is not vacuous").toBeGreaterThanOrEqual(3);
     for (const fit of fits) {
       expect(fit.offLine, `${fit.key}'s label centre lies on its own line`).toBeLessThanOrEqual(3);
       expect(fit.crossedBy, `no other route crosses ${fit.key}'s label`).toEqual([]);
