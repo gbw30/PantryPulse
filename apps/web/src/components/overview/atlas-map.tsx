@@ -101,7 +101,7 @@ const touches = (route: MapRoute, id: string | null) => id !== null && (route.fr
 const hits = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 type Point = { x: number; y: number };
 /** `route` is the first direction; `both` holds the way back too when the pair is drawn as one two-way line. */
-type DrawnRoute = { key: string; route: MapRoute; both: MapRoute[]; from: Point; to: Point; mid: Point; strong: boolean; label: Point | null };
+type DrawnRoute = { key: string; route: MapRoute; both: MapRoute[]; from: Point; to: Point; mid: Point; strong: boolean; label: (Point & { box: Box }) | null };
 
 /**
  * Places each route's label beside its line (either side, at the middle or a third of the way, then pushed out by up to a
@@ -125,7 +125,7 @@ function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], s
         const box = { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
         if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height || taken.some((b) => hits(box, b))) continue;
         taken.push(box);
-        return { ...r, label: { x, y } };
+        return { ...r, label: { x, y, box } };
       }
     }
     return { ...r, label: null };
@@ -215,12 +215,6 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
     const tag = c.ids.length === 1 && HUB_TAG[byId.get(c.ids[0])!.role] ? 22 : 0; // room for a "Hub"/"DC" tag
     return { left: x - half, top: y - half, right: x + half + tag, bottom: y + half };
   });
-  const cities = fit && size && basemap && basemap !== "error"
-    ? cityLabels(basemap.cities, (city) => {
-      const p = fit.projection([city.lon, city.lat]);
-      return p ? [p[0] * t.k + t.x, p[1] * t.k + t.y] : null;
-    }, size, markerBoxes)
-    : [];
 
   // Routes: none until a site is picked (then its own), or the whole network from Layers or the animate setting (spec §4.5).
   // An end inside a cluster is drawn to the cluster; an end with no coordinates, or both ends in one cluster, is not drawn.
@@ -236,6 +230,12 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
     }).sort((a, b) => Number(b.strong) - Number(a.strong)), // the selected site's labels claim their places first
     markerBoxes, size,
   ) : [];
+  const cities = fit && size && basemap && basemap !== "error"
+    ? cityLabels(basemap.cities, (city) => {
+      const p = fit.projection([city.lon, city.lat]);
+      return p ? [p[0] * t.k + t.x, p[1] * t.k + t.y] : null;
+    }, size, [...markerBoxes, ...drawnRoutes.flatMap((r) => (r.label ? [r.label.box] : []))]) // markers and route labels win
+    : [];
   const flowing = animateRoutes && !flowPaused; // under reduced motion supply-flow.css hides the flow
 
   /** Zooms in on a cluster's centre until its members no longer merge (or to the closest zoom). */
