@@ -99,7 +99,7 @@ test("@V1-A13 a sales-basis row shows the sales label, and other at-risk product
   await row(page, "P-21").click();
   const panel = panelOf(page, "P-21");
   await expect(panel).toContainText("Basis: sales (undercounts demand when shelves were empty)");
-  await expect(panel.getByRole("list", { name: "Other products at risk" })).toHaveText(/MILK-WH\s*48 each short/);
+  await expect(panel.getByRole("list", { name: "Other products at risk" })).toHaveText(/^MILK-WH\s*48 each short \(2 days no data\)$/); // a null unmet day and a null expiring day
   await expect(panel.getByRole("link", { name: "Plan transfers in Scenario Lab" })).toHaveAttribute("href", "/scenarios");
 });
 

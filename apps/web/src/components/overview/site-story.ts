@@ -39,14 +39,20 @@ export function drivingSeries(row: DangerRow, projection: Projection): { dates: 
   return { dates: product.dates, values, unit: product.unit, kind: row.reason === "expiry" ? "expiring" : "short", basis: product.basis ?? null };
 }
 
-const total = (values: (number | null)[] | null) => (values ?? []).reduce<number>((sum, v) => sum + (v ?? 0), 0);
+// The known days only: a null day is unknown, never 0, so it is counted apart and named, not added.
+const knownTotal = (values: (number | null)[] | null) => (values ?? []).reduce<number>((sum, v) => (v === null ? sum : sum + v), 0);
+const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
-/** The site's other products with a projected shortfall or expiry: one line each, in that product's own unit. Days are
- *  added within one product only; nothing is added across products. */
+/** The site's other products with a projected shortfall or expiry, or with days of no data: one line each, in that
+ *  product's own unit. Days are added within one product only; nothing is added across products. A product with null
+ *  days says how many ("48 each short (1 day no data)"), and one with no known day says "no data" (never "N more"). */
 export function otherAtRisk(row: DangerRow, projection: Projection): { productCode: string; line: string }[] {
   return projection.products.filter((p) => p.product_id !== row.driving_product_id).flatMap((p) => {
-    const parts = [[total(p.unmet), "short"], [total(p.expiring_unsold), "expiring unsold"]] as const;
-    const line = parts.filter(([n]) => n > 0).map(([n, what]) => `${formatUnits(n, p.unit)} ${what}`).join(" · ");
+    const series = [[p.unmet, "short"], [p.expiring_unsold, "expiring unsold"]] as const; // a null series doesn't apply
+    const missing = p.dates.filter((_, i) => series.some(([values]) => values?.[i] === null)).length;
+    const parts = series.flatMap(([values, what]) => (knownTotal(values) > 0 ? [`${formatUnits(knownTotal(values), p.unit)} ${what}`] : []));
+    const line = parts.length > 0 ? `${parts.join(" · ")}${missing ? ` (${days(missing)} no data)` : ""}`
+      : missing === p.dates.length ? "no data" : missing ? `${days(missing)} no data` : "";
     return line ? [{ productCode: p.product_id, line }] : [];
   });
 }

@@ -67,13 +67,30 @@ describe("otherAtRisk", () => {
       product("WATER-24", "case", { unmet: [1, 0, 0, 0, 0, 0, 0], expiring_unsold: [0, 0, 0, 0, 0, 0, 2] }),
     );
     expect(otherAtRisk(dangerRow({}), data)).toEqual([
-      { productCode: "MILK-WH", line: "48 each short" },
-      { productCode: "BEEF-GR", line: "12 lbs expiring unsold" },
+      { productCode: "MILK-WH", line: "48 each short (1 day no data)" },
+      { productCode: "BEEF-GR", line: "12 lbs expiring unsold (1 day no data)" },
       { productCode: "WATER-24", line: "1 case short · 2 cases expiring unsold" },
     ]);
   });
 
-  it("a product with only null or zero days is not at risk", () => {
-    expect(otherAtRisk(dangerRow({}), projection(product("MILK", "each", { unmet: DATES.map(() => null), expiring_unsold: null })))).toEqual([]);
+  it("a null day is never added as 0: the known sum says how many days have no data", () => {
+    const data = projection(product("MILK-WH", "each", { unmet: [10, null, null, 18, 0, 0, 0], expiring_unsold: null }));
+    expect(otherAtRisk(dangerRow({}), data)).toEqual([{ productCode: "MILK-WH", line: "28 each short (2 days no data)" }]);
+  });
+
+  it("a product whose days are all null says no data and stays listed (unknown is never zero)", () => {
+    const data = projection(product("MILK", "each", { unmet: DATES.map(() => null), expiring_unsold: DATES.map(() => null) }));
+    expect(otherAtRisk(dangerRow({}), data)).toEqual([{ productCode: "MILK", line: "no data" }]);
+    expect(otherAtRisk(dangerRow({}), projection(product("MILK", "each", { unmet: DATES.map(() => null), expiring_unsold: null }))))
+      .toEqual([{ productCode: "MILK", line: "no data" }]);
+  });
+
+  it("known zeros with some null days are listed by their missing days, with no 0 printed", () => {
+    const data = projection(product("RICE-5", "bag", { unmet: [0, 0, null, 0, 0, 0, 0], expiring_unsold: null }));
+    expect(otherAtRisk(dangerRow({}), data)).toEqual([{ productCode: "RICE-5", line: "1 day no data" }]);
+  });
+
+  it("a product with only zero days, or no expiring series, is not at risk", () => {
+    expect(otherAtRisk(dangerRow({}), projection(product("RICE-5", "bag", { expiring_unsold: null })))).toEqual([]);
   });
 });
