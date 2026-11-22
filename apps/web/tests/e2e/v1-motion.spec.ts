@@ -118,8 +118,8 @@ for (const [screen, drive] of Object.entries(SCREENS)) {
 
 // The pause control and the setting's default and storage checks: atlas-routes.spec.ts and tests/unit/atlas-motion.test.ts.
 
-// The check is live: the inspector's entrance (W5-UI03) is recorded with motion allowed, and kept to opacity under reduce.
-test("@V1-A20 the site inspector enters with a short fade and lift, and only fades under reduced motion", async ({ page }) => {
+// The check is live: the inspector's entrance (W5-UI03) is recorded with motion allowed; under reduce it is instant (wave-5a Motion).
+test("@V1-A20 the site inspector enters with a short fade and lift, and appears at once under reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await recordMotion(page);
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -132,7 +132,5 @@ test("@V1-A20 the site inspector enters with a short fade and lift, and only fad
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   await SCREENS["atlas ranking and site inspector"](page);
-  const faded = (await started(page)).filter((a) => a.target.includes("Site inspector"));
-  expect(faded.length, "it still fades in under reduced motion").toBeGreaterThan(0);
-  expect(faded.flatMap((a) => a.props).filter((p) => MOTION.test(p))).toEqual([]);
+  expect((await started(page)).filter((a) => a.target.includes("Site inspector")), "no animation at all, not even a fade").toEqual([]);
 });
