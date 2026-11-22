@@ -56,6 +56,8 @@ const PADDING_PX = 24;
 // The 2×2 control block (two 32 px buttons, gaps and inset) on the right: sites are fitted left of it, so none sits under it.
 const CONTROLS_PX = 80;
 const PAN_PX = 60;
+// Opaque in both themes (the outline variant is see-through in dark), so no city name shows through a control.
+const MAP_CONTROL = "bg-pp-surface hover:bg-accent dark:bg-pp-surface dark:hover:bg-accent";
 const ZOOM_STEP = 1.5;
 const MIN_K = 0.5;
 const MAX_K = 64;
@@ -316,13 +318,13 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
       {/* The Layers menu takes its own Escape (preventDefault), so an open site panel stays open (W5A-06). */}
       <div className="absolute top-2 right-2 z-20 grid grid-cols-2 gap-1"
         onKeyDown={(event) => { if (event.key === "Escape" && layersOpen) { event.preventDefault(); setLayersOpen(false); layersButton.current?.focus(); } }}>
-        <Button variant="outline" size="icon-sm" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(ZOOM_STEP)}><Plus aria-hidden="true" /></Button>
-        <Button variant="outline" size="icon-sm" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus aria-hidden="true" /></Button>
-        <Button variant="outline" size="icon-sm" aria-label="Fit all" title="Fit all" onClick={fitAll}><Scan aria-hidden="true" /></Button>
-        <Button ref={layersButton} variant="outline" size="icon-sm" aria-label="Layers" title="Layers" aria-expanded={layersOpen} aria-controls={layersId} onClick={() => setLayersOpen((o) => !o)}><Layers aria-hidden="true" /></Button>
+        <Button variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(ZOOM_STEP)}><Plus aria-hidden="true" /></Button>
+        <Button variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus aria-hidden="true" /></Button>
+        <Button variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Fit all" title="Fit all" onClick={fitAll}><Scan aria-hidden="true" /></Button>
+        <Button ref={layersButton} variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Layers" title="Layers" aria-expanded={layersOpen} aria-controls={layersId} onClick={() => setLayersOpen((o) => !o)}><Layers aria-hidden="true" /></Button>
         {/* WCAG 2.2.2: the moving flow can be stopped here; remembered per browser. */}
         {animateRoutes && (
-          <Button variant="outline" size="icon-sm" aria-label="Pause link animation" title={flowPaused ? "Link animation paused" : "Pause link animation"}
+          <Button variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Pause link animation" title={flowPaused ? "Link animation paused" : "Pause link animation"}
             aria-pressed={flowPaused} onClick={() => setFlowPaused(!flowPaused)}>{flowPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}</Button>
         )}
         {layersOpen && (

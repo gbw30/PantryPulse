@@ -102,6 +102,13 @@ it("an empty Pantry ranking says no location could be ranked, not that none runs
 });
 
 // W4-03 #5: the API's band() puts every score under its MEDIUM threshold into "low", 0% included.
+it("the legend shows the not-ranked square beside the bands and says an arrow marks a one-way route (W5A-11)", () => {
+  render(<DangerLegend mode="PANTRY" />);
+  const notRanked = within(screen.getByRole("list", { name: "Danger bands" })).getByText("Not ranked").parentElement!;
+  expect(notRanked.querySelector("svg[data-band-shape]")?.getAttribute("data-band-shape")).toBe("square");
+  expect(screen.getByText(/an arrow shows the direction of a one-way route/i)).toBeVisible();
+});
+
 it("the low band names the API's real threshold and that it may mean nothing is short", () => {
   const ranking = readFileSync(join(__dirname, "../../../api/app/services/danger/ranking.py"), "utf8");
   const match = /^MEDIUM\s*=\s*Decimal\(\s*["']([\d.]+)["']\s*\)/m.exec(ranking);
@@ -134,7 +141,10 @@ it("with no forecast yet, the presenter runs one from the ranking and the rankin
 it("the Retail legend explains every band as short or expiring unsold", () => {
   render(<DangerLegend mode="RETAIL" />);
   const bands = screen.getByRole("list", { name: "Danger bands" });
-  for (const li of within(bands).getAllByRole("listitem")) expect(li).toHaveTextContent(/projected short or expiring unsold/);
+  // The not-ranked square is no band: it has no score to explain.
+  const scored = within(bands).getAllByRole("listitem").filter((li) => !li.textContent?.startsWith("Not ranked"));
+  expect(scored).toHaveLength(3);
+  for (const li of scored) expect(li).toHaveTextContent(/projected short or expiring unsold/);
 });
 
 it("an expiry-driven Retail row says first expiry, never deficit, in the list and the table", () => {
