@@ -58,6 +58,8 @@ Status values: `todo`, `in progress`, `done`, `blocked (<reason or CR id>)`.
 
 ## Lead carry-forward (2026-11-16, restored after a machine restart)
 
+**Paused (2026-11-21, Gabriel needed Docker).** W5A-09 WIP is commit `b8fa7f5` on branch `w5a-09` (builder worktree `.claude/worktrees/agent-a8f707661d623bbc0`, clean), based on `b27801a`. It holds the v1-a11y atlas rewrite, `atlas-overlap.spec.ts` and the capture edits; the builder reported all 13 red-run mutations failing at the intended line and reverted. Still to do: the whole mocked suite, `npm run check`, the builder's handback, a lead review, then fast-forward the lane. `pp-ci-postgres` is stopped; start it again before any API test.
+
 **Resume here (quick save, 2026-11-16 evening).** `lane/w5a-web` is local at `7ade846` and holds W5A-04 to W5A-08 plus the lead's Next 16.4.6 bump. Nothing after `90741e7` is pushed. Steps:
 
 1. Run `docker start pp-ci-postgres`.
