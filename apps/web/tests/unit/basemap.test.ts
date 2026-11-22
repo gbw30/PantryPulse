@@ -1,6 +1,6 @@
 // covers: V1-A13, V1-A20
 import { describe, expect, it, vi } from "vitest";
-import { cityLabels, loadBasemap, type City } from "@/components/overview/basemap";
+import { cityLabels, loadBasemap, type Box, type City } from "@/components/overview/basemap";
 import { fitSites } from "@/components/overview/map-projection";
 
 describe("loadBasemap", () => {
@@ -35,9 +35,29 @@ describe("cityLabels", () => {
     expect(names(cityLabels(list.map((l) => l.c), at, VIEW, [], 2))).toEqual(["Big", "Mid"]);
   });
 
-  it("drops a name that would cover a marker, and a name that would overlap a larger one", () => {
+  const hits = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+  it("never lets a name cover a marker or a larger place's name", () => {
     const list = [city("Big", 900, 200, 150), city("Near", 800, 205, 152), city("Covered", 700, 100, 60), city("Free", 600, 300, 250)];
-    const marker = { left: 90, top: 50, right: 110, bottom: 70 };
-    expect(names(cityLabels(list.map((l) => l.c), at, VIEW, [marker]))).toEqual(["Big", "Free"]);
+    const marker = { left: 88, top: 48, right: 112, bottom: 72 };
+    const shown = cityLabels(list.map((l) => l.c), at, VIEW, [marker]);
+    expect(names(shown)).toContain("Big");
+    expect(names(shown)).toContain("Free");
+    for (const [i, label] of shown.entries()) {
+      expect(hits(label.box, marker), `${label.city.name} covers the marker`).toBe(false);
+      for (const other of shown.slice(0, i)) expect(hits(label.box, other.box), `${label.city.name} covers ${other.city.name}`).toBe(false);
+    }
+  });
+
+  it("moves a name beside a marker that sits on its place, and drops it only when no spot fits", () => {
+    // The sample networks put a site on its town's centre: its name goes beside the marker, not under it.
+    const town = city("Gainesville", 500, 200, 150);
+    const onTop = { left: 188, top: 138, right: 212, bottom: 162 };
+    const [label] = cityLabels([town.c], at, VIEW, [onTop]);
+    expect(label?.city.name).toBe("Gainesville");
+    expect(hits(label.box, onTop)).toBe(false);
+    expect(Math.hypot(label.x - 200, label.y - 150)).toBeLessThan(60); // still beside its place
+    // Boxed in on every side, the name is left out (markers win).
+    expect(cityLabels([town.c], at, VIEW, [onTop, { left: 0, top: 100, right: 400, bottom: 200 }])).toEqual([]);
   });
 });

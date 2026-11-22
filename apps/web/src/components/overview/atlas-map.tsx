@@ -70,8 +70,10 @@ const BAND_STROKE = { high: "var(--pp-danger)", medium: "var(--pp-warning-fill)"
 const HUB_TAG: Partial<Record<MapSite["role"], string>> = { hub: "Hub", distribution_center: "DC" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// A straight-line estimate is whole miles; a measured route (road or routes.csv) keeps one decimal.
+const miles = (route: MapRoute) => (route.method === "straight_line_estimate" ? Math.round(Number(route.road_miles)).toString() : Number(route.road_miles).toFixed(1));
 const distance = (route: MapRoute) =>
-  route.road_miles === null ? plural(route.travel_days, "day") : `${route.road_miles} mi · ${plural(route.travel_days, "day")}`;
+  route.road_miles === null ? plural(route.travel_days, "day") : `${miles(route)} mi · ${plural(route.travel_days, "day")}`;
 /** "42.3 mi · 1 day", "≈ 55 mi · 2 days" for a straight-line estimate (never shown as a measured road distance), or
  *  "2 days" when the route has no miles. */
 export const routeLabel = (route: MapRoute) =>
@@ -79,10 +81,27 @@ export const routeLabel = (route: MapRoute) =>
 /** The routes list's words: the estimate is named as `route-list.tsx` names it. */
 const routeText = (route: MapRoute) => `${distance(route)}${route.method === "straight_line_estimate" ? `, ${routeMethodLabel(route)}` : ""}`;
 const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, gap: 4 }; // 11 px text, measured generously so a box never undercounts
+const sameTrip = (a: MapRoute, b: MapRoute) => a.method === b.method && a.travel_days === b.travel_days
+  && (a.road_miles === null || b.road_miles === null ? a.road_miles === b.road_miles : Number(a.road_miles) === Number(b.road_miles));
+/** One entry per line to draw: a route, or both directions of a site pair when their method, miles and days match. */
+export function mergeRoutePairs(routes: MapRoute[]): MapRoute[][] {
+  const oneWay = new Map<string, MapRoute[]>(); // by "from→to", until the way back joins it
+  const lines: MapRoute[][] = [];
+  for (const route of routes) {
+    const back = `${route.to_location_id}→${route.from_location_id}`;
+    const pair = oneWay.get(back);
+    if (pair && sameTrip(pair[0], route)) { pair.push(route); oneWay.delete(back); continue; }
+    const line = [route];
+    lines.push(line);
+    oneWay.set(`${route.from_location_id}→${route.to_location_id}`, line);
+  }
+  return lines;
+}
 const touches = (route: MapRoute, id: string | null) => id !== null && (route.from_location_id === id || route.to_location_id === id);
 const hits = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 type Point = { x: number; y: number };
-type DrawnRoute = { key: string; route: MapRoute; from: Point; to: Point; mid: Point; strong: boolean; label: Point | null };
+/** `route` is the first direction; `both` holds the way back too when the pair is drawn as one two-way line. */
+type DrawnRoute = { key: string; route: MapRoute; both: MapRoute[]; from: Point; to: Point; mid: Point; strong: boolean; label: (Point & { box: Box }) | null };
 
 /**
  * Places each route's label beside its line (either side, at the middle or a third of the way, then pushed out by up to a
@@ -106,7 +125,7 @@ function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], s
         const box = { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
         if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height || taken.some((b) => hits(box, b))) continue;
         taken.push(box);
-        return { ...r, label: { x, y } };
+        return { ...r, label: { x, y, box } };
       }
     }
     return { ...r, label: null };
@@ -133,7 +152,7 @@ function ClusterGlyph({ band, count }: { band: Band; count: number }) {
  * from another origin. The first view fits every placed site; a site with no coordinates is counted, never guessed.
  */
 export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, animateRoutes, onShowAllRoutesChange, label = "Site map", className, dimmedIds }: Props) {
-  const { transform: t, bind, zoomBy, panBy, fitAll, flyTo } = usePanZoom({ minK: MIN_K, maxK: MAX_K });
+  const { transform: t, bind, zoomBy, panBy, fitAll, flyTo, centreOn } = usePanZoom({ minK: MIN_K, maxK: MAX_K });
   const bindRef = bind.ref;
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [basemap, setBasemap] = useState<Basemap | "error" | null>(null);
@@ -172,6 +191,16 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
     return fitSites(points, { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height }, PADDING_PX);
   }, [placeKey, size]);
 
+  // Picking a site (list row, marker, Prev/Next) centres it (spec §4.1, §4.2); a site with no coordinates is not placed,
+  // so the map stays where it is (Review Focus 2). Keyed on the pick, so a resize or a re-render never re-flies.
+  const flownFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fit || selectedId === flownFor.current) return;
+    flownFor.current = selectedId;
+    const site = fit.placed.find((p) => p.locationId === selectedId);
+    if (site) centreOn(site);
+  }, [selectedId, fit, centreOn]);
+
   const paths = useMemo(() => {
     if (!fit || !size || !basemap || basemap === "error") return null;
     // Drop geometry far outside the view; panning up to two views away (or zooming out to MIN_K) still shows land.
@@ -188,6 +217,8 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
   }, [fit, bandKey, t.k]);
 
   const byId = new Map(sites.map((s) => [s.locationId, s]));
+  // With a site picked, the markers off its enabled routes fade (opacity only; shape and text stay).
+  const fullStrength = new Set(selectedId === null ? [] : [selectedId, ...routes.flatMap((r) => (!r.disabled && touches(r, selectedId) ? [r.from_location_id, r.to_location_id] : []))]);
   const unplaced = sites.length - located.length;
   const screen = (c: Cluster) => ({ x: c.x + t.x, y: c.y + t.y });
   const markerBoxes: Box[] = clusters.map((c) => {
@@ -196,26 +227,27 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
     const tag = c.ids.length === 1 && HUB_TAG[byId.get(c.ids[0])!.role] ? 22 : 0; // room for a "Hub"/"DC" tag
     return { left: x - half, top: y - half, right: x + half + tag, bottom: y + half };
   });
-  const cities = fit && size && basemap && basemap !== "error"
-    ? cityLabels(basemap.cities, (city) => {
-      const p = fit.projection([city.lon, city.lat]);
-      return p ? [p[0] * t.k + t.x, p[1] * t.k + t.y] : null;
-    }, size, markerBoxes)
-    : [];
 
   // Routes: none until a site is picked (then its own), or the whole network from Layers or the animate setting (spec §4.5).
   // An end inside a cluster is drawn to the cluster; an end with no coordinates, or both ends in one cluster, is not drawn.
   const at = new Map(clusters.flatMap((c) => c.ids.map((id) => [id, screen(c)] as const)));
   const wanted = routes.filter((r) => !r.disabled && (showAllRoutes || animateRoutes || touches(r, selectedId)));
   const drawnRoutes = size ? placeRouteLabels(
-    wanted.flatMap((route) => {
+    mergeRoutePairs(wanted).flatMap((both) => {
+      const [route] = both;
       const from = at.get(route.from_location_id), to = at.get(route.to_location_id);
       if (!from || !to || (from.x === to.x && from.y === to.y)) return [];
       const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-      return [{ key: `${route.from_location_id}→${route.to_location_id}`, route, from, to, mid, strong: touches(route, selectedId) }];
+      return [{ key: `${route.from_location_id}→${route.to_location_id}`, route, both, from, to, mid, strong: touches(route, selectedId) }];
     }).sort((a, b) => Number(b.strong) - Number(a.strong)), // the selected site's labels claim their places first
     markerBoxes, size,
   ) : [];
+  const cities = fit && size && basemap && basemap !== "error"
+    ? cityLabels(basemap.cities, (city) => {
+      const p = fit.projection([city.lon, city.lat]);
+      return p ? [p[0] * t.k + t.x, p[1] * t.k + t.y] : null;
+    }, size, [...markerBoxes, ...drawnRoutes.flatMap((r) => (r.label ? [r.label.box] : []))]) // markers and route labels win
+    : [];
   const flowing = animateRoutes && !flowPaused; // under reduced motion supply-flow.css hides the flow
 
   /** Zooms in on a cluster's centre until its members no longer merge (or to the closest zoom). */
@@ -273,6 +305,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
         ref={surface}
         role="group"
         aria-label="Map view: drag or use the arrow keys to pan, + and − to zoom"
+        data-transform={`${t.x.toFixed(1)} ${t.y.toFixed(1)} ${t.k.toFixed(3)}`}
         tabIndex={0}
         onKeyDown={onKeyDown}
         style={{
@@ -305,8 +338,9 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
                     </marker>
                   ))}
                 </defs>
-                {drawnRoutes.map(({ key, from, mid, to, strong }) => (
-                  <polyline key={key} data-route={key} points={`${from.x},${from.y} ${mid.x},${mid.y} ${to.x},${to.y}`} markerMid={`url(#${arrowId}-${strong ? "strong" : "muted"})`}
+                {/* A two-way line (both directions alike) gets no arrowhead: it would claim one direction. */}
+                {drawnRoutes.map(({ key, both, from, mid, to, strong }) => (
+                  <polyline key={key} data-route={key} points={`${from.x},${from.y} ${mid.x},${mid.y} ${to.x},${to.y}`} markerMid={both.length > 1 ? undefined : `url(#${arrowId}-${strong ? "strong" : "muted"})`}
                     fill="none" stroke={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} strokeWidth={strong ? 2 : 1.25} strokeLinecap="round" className={cn(flowing && "pp-supply-emphasis")} />
                 ))}
                 {flowing && drawnRoutes.map(({ key, from, to, strong }) => (
@@ -326,11 +360,14 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
           const { x, y } = screen(cluster);
           const selected = selectedId !== null && cluster.ids.includes(selectedId);
           const dimmed = !!dimmedIds && cluster.ids.every((id) => dimmedIds.has(id));
+          // The search dim fades the whole button; the pick fades only the glyph, so the two never multiply and the ring,
+          // tag and focus name stay full strength. At 0.75 a circle, square or diamond edge keeps 3:1 on the land.
+          const faded = selectedId !== null && !dimmed && !cluster.ids.some((id) => fullStrength.has(id));
           if (cluster.ids.length > 1) {
             const name = `${cluster.ids.length} sites, worst: ${bandLabel(cluster.worst)}`;
             return (
-              <button key={cluster.ids.join(" ")} type="button" aria-label={name} title={`${name}. Zooms in until they separate.`} style={{ left: x, top: y }}
-                className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35")}
+              <button key={cluster.ids.join(" ")} type="button" aria-label={name} data-faded={faded || undefined} title={`${name}. Zooms in until they separate.`} style={{ left: x, top: y }}
+                className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-75")}
                 onClick={() => split(cluster)}>
                 <ClusterGlyph band={cluster.worst} count={cluster.ids.length} />
                 {selected && <span aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pp-action" />}
@@ -341,9 +378,9 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
           const name = `${site.name}, ${bandLabel(site.band)}`;
           const tag = site.band ? HUB_TAG[site.role] : undefined;
           return (
-            <button key={site.locationId} type="button" aria-label={name} aria-current={selected || undefined}
+            <button key={site.locationId} type="button" aria-label={name} aria-current={selected || undefined} data-faded={faded || undefined}
               title={site.notRankedReason ? `${name}: ${site.notRankedReason}` : name} style={{ left: x, top: y }}
-              className={cn("group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35")}
+              className={cn("group absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring", dimmed && "opacity-35", faded && "[&_svg]:opacity-75")}
               onClick={(event) => onSelect(site.locationId, event.currentTarget)}>
               {site.band ? <DangerBandGlyph band={site.band} size={16} /> : (
                 <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true" data-band-shape="square"><rect x="1.5" y="1.5" width="9" height="9" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" /></svg>
@@ -360,8 +397,8 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
 
       {drawnRoutes.length > 0 && (
         <ul aria-label="Supply routes on the map" className="sr-only">
-          {drawnRoutes.map(({ key, route }) => (
-            <li key={key}>{byId.get(route.from_location_id)?.name ?? route.from_location_id} to {byId.get(route.to_location_id)?.name ?? route.to_location_id}: {routeText(route)}</li>
+          {drawnRoutes.flatMap(({ both }) => both).map((route) => (
+            <li key={`${route.from_location_id}→${route.to_location_id}`}>{byId.get(route.from_location_id)?.name ?? route.from_location_id} to {byId.get(route.to_location_id)?.name ?? route.to_location_id}: {routeText(route)}</li>
           ))}
         </ul>
       )}

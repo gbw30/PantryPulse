@@ -105,12 +105,12 @@ export function usePanZoom({ minK, maxK }: { minK: number; maxK: number }) {
   const zoomBy = (f: number) => { stop(); zoomAt(f, centre()); };
   const panBy = (dx: number, dy: number) => { stop(); const t = latest.current; apply({ ...t, x: t.x + dx, y: t.y + dy }); };
   const fitAll = () => { stop(); apply(FITTED); };
-  /** Centres map point `p` at zoom `k` (default: the current zoom); one step under reduced motion. */
-  const flyTo = (p: Point, k?: number) => {
+  /** Centres map point `p` at zoom `k` (default: the current zoom); one step under reduced motion. Stable across renders. */
+  const flyTo = useCallback((p: Point, k?: number) => {
     stop();
     const from = latest.current;
     const kk = clamp(k ?? from.k, minK, maxK);
-    const c = centre();
+    const c = { x: (element.current?.clientWidth ?? 0) / 2, y: (element.current?.clientHeight ?? 0) / 2 };
     const to = { x: c.x - p.x * kk, y: c.y - p.y * kk, k: kk };
     if (reducedMotion()) { apply(to); return; }
     const start = performance.now();
@@ -121,7 +121,9 @@ export function usePanZoom({ minK, maxK }: { minK: number; maxK: number }) {
       frame.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     frame.current = requestAnimationFrame(step);
-  };
+  }, [stop, apply, minK, maxK]);
+  /** Centres map point `p` at the current zoom, but never zoomed out past the fitted view (k = 1). */
+  const centreOn = useCallback((p: Point) => flyTo(p, Math.max(latest.current.k, FITTED.k)), [flyTo]);
 
-  return { transform, bind, zoomBy, panBy, fitAll, flyTo };
+  return { transform, bind, zoomBy, panBy, fitAll, flyTo, centreOn };
 }
