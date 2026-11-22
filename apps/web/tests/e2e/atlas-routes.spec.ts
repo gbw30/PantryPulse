@@ -176,9 +176,28 @@ test("@V1-A20 a straight-line estimate reads as approximate (≈) on the map and
   await map.getByRole("button", { name: marker("H-1") }).click();
   await expect(map.locator('[data-route-label="H-1→P-07"]')).toHaveText("≈ 55 mi · 2 days");
   await expect(map.locator('[data-route-label="H-1→P-21"]')).toHaveText("30.5 mi · 3 days");
-  await expect(map.locator('[data-route-label="H-1→P-20"]')).toHaveText("12 mi · 1 day");
+  await expect(map.locator('[data-route-label="H-1→P-20"]')).toHaveText("12.0 mi · 1 day"); // measured: one decimal
   const listed = map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem");
   await expect(listed.filter({ hasText: "(P-07)" })).toHaveText(/: 55 mi · 2 days, straight-line estimate$/);
   await expect(listed.filter({ hasText: "(P-21)" })).toHaveText(/: 30\.5 mi · 3 days$/);
-  await expect(listed.filter({ hasText: "(P-20)" })).toHaveText(/: 12 mi · 1 day$/);
+  await expect(listed.filter({ hasText: "(P-20)" })).toHaveText(/: 12\.0 mi · 1 day$/);
+});
+
+test("@V1-A20 a site pair listed in both directions draws one line and one label; no label shows more than one decimal", async ({ page }) => {
+  const { map } = await open(page, { routeList: { ...routes, routes: [
+    route("H-1", "P-07", "41.222", 1, false, "straight_line_estimate"),
+    route("P-07", "H-1", "41.222", 1, false, "straight_line_estimate"),
+    route("H-1", "P-21", "30.46", 3, false, "google_road"),
+    route("P-21", "H-1", "30.46", 3, false, "google_road"),
+    route("H-1", "P-20", "12.04", 1),
+    route("P-20", "H-1", "12.04", 2), // a different travel time back: both directions stay
+  ] } });
+  await map.getByRole("button", { name: marker("H-1") }).click();
+  await expect(map.locator("[data-route-label]")).toHaveCount(4);
+  expect(await drawn(map)).toEqual(["H-1→P-07", "H-1→P-20", "H-1→P-21", "P-20→H-1"]);
+  await expect(map.locator('[data-route-label="H-1→P-07"]')).toHaveText("≈ 41 mi · 1 day");
+  await expect(map.locator('[data-route-label="H-1→P-21"]')).toHaveText("30.5 mi · 3 days");
+  for (const text of await map.locator("[data-route-label]").allTextContents()) expect(text).not.toMatch(/\d\.\d{2}/);
+  // The screen-reader list still names each direction.
+  await expect(map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem")).toHaveCount(6);
 });

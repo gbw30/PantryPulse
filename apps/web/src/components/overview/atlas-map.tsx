@@ -70,8 +70,10 @@ const BAND_STROKE = { high: "var(--pp-danger)", medium: "var(--pp-warning-fill)"
 const HUB_TAG: Partial<Record<MapSite["role"], string>> = { hub: "Hub", distribution_center: "DC" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// A straight-line estimate is whole miles; a measured route (road or routes.csv) keeps one decimal.
+const miles = (route: MapRoute) => (route.method === "straight_line_estimate" ? Math.round(Number(route.road_miles)).toString() : Number(route.road_miles).toFixed(1));
 const distance = (route: MapRoute) =>
-  route.road_miles === null ? plural(route.travel_days, "day") : `${route.road_miles} mi · ${plural(route.travel_days, "day")}`;
+  route.road_miles === null ? plural(route.travel_days, "day") : `${miles(route)} mi · ${plural(route.travel_days, "day")}`;
 /** "42.3 mi · 1 day", "≈ 55 mi · 2 days" for a straight-line estimate (never shown as a measured road distance), or
  *  "2 days" when the route has no miles. */
 export const routeLabel = (route: MapRoute) =>
@@ -79,10 +81,27 @@ export const routeLabel = (route: MapRoute) =>
 /** The routes list's words: the estimate is named as `route-list.tsx` names it. */
 const routeText = (route: MapRoute) => `${distance(route)}${route.method === "straight_line_estimate" ? `, ${routeMethodLabel(route)}` : ""}`;
 const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, gap: 4 }; // 11 px text, measured generously so a box never undercounts
+const sameTrip = (a: MapRoute, b: MapRoute) => a.method === b.method && a.travel_days === b.travel_days
+  && (a.road_miles === null || b.road_miles === null ? a.road_miles === b.road_miles : Number(a.road_miles) === Number(b.road_miles));
+/** One entry per line to draw: a route, or both directions of a site pair when their method, miles and days match. */
+export function mergeRoutePairs(routes: MapRoute[]): MapRoute[][] {
+  const oneWay = new Map<string, MapRoute[]>(); // by "from→to", until the way back joins it
+  const lines: MapRoute[][] = [];
+  for (const route of routes) {
+    const back = `${route.to_location_id}→${route.from_location_id}`;
+    const pair = oneWay.get(back);
+    if (pair && sameTrip(pair[0], route)) { pair.push(route); oneWay.delete(back); continue; }
+    const line = [route];
+    lines.push(line);
+    oneWay.set(`${route.from_location_id}→${route.to_location_id}`, line);
+  }
+  return lines;
+}
 const touches = (route: MapRoute, id: string | null) => id !== null && (route.from_location_id === id || route.to_location_id === id);
 const hits = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 type Point = { x: number; y: number };
-type DrawnRoute = { key: string; route: MapRoute; from: Point; to: Point; mid: Point; strong: boolean; label: Point | null };
+/** `route` is the first direction; `both` holds the way back too when the pair is drawn as one two-way line. */
+type DrawnRoute = { key: string; route: MapRoute; both: MapRoute[]; from: Point; to: Point; mid: Point; strong: boolean; label: Point | null };
 
 /**
  * Places each route's label beside its line (either side, at the middle or a third of the way, then pushed out by up to a
@@ -208,11 +227,12 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
   const at = new Map(clusters.flatMap((c) => c.ids.map((id) => [id, screen(c)] as const)));
   const wanted = routes.filter((r) => !r.disabled && (showAllRoutes || animateRoutes || touches(r, selectedId)));
   const drawnRoutes = size ? placeRouteLabels(
-    wanted.flatMap((route) => {
+    mergeRoutePairs(wanted).flatMap((both) => {
+      const [route] = both;
       const from = at.get(route.from_location_id), to = at.get(route.to_location_id);
       if (!from || !to || (from.x === to.x && from.y === to.y)) return [];
       const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-      return [{ key: `${route.from_location_id}→${route.to_location_id}`, route, from, to, mid, strong: touches(route, selectedId) }];
+      return [{ key: `${route.from_location_id}→${route.to_location_id}`, route, both, from, to, mid, strong: touches(route, selectedId) }];
     }).sort((a, b) => Number(b.strong) - Number(a.strong)), // the selected site's labels claim their places first
     markerBoxes, size,
   ) : [];
@@ -305,8 +325,9 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
                     </marker>
                   ))}
                 </defs>
-                {drawnRoutes.map(({ key, from, mid, to, strong }) => (
-                  <polyline key={key} data-route={key} points={`${from.x},${from.y} ${mid.x},${mid.y} ${to.x},${to.y}`} markerMid={`url(#${arrowId}-${strong ? "strong" : "muted"})`}
+                {/* A two-way line (both directions alike) gets no arrowhead: it would claim one direction. */}
+                {drawnRoutes.map(({ key, both, from, mid, to, strong }) => (
+                  <polyline key={key} data-route={key} points={`${from.x},${from.y} ${mid.x},${mid.y} ${to.x},${to.y}`} markerMid={both.length > 1 ? undefined : `url(#${arrowId}-${strong ? "strong" : "muted"})`}
                     fill="none" stroke={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} strokeWidth={strong ? 2 : 1.25} strokeLinecap="round" className={cn(flowing && "pp-supply-emphasis")} />
                 ))}
                 {flowing && drawnRoutes.map(({ key, from, to, strong }) => (
@@ -360,8 +381,8 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
 
       {drawnRoutes.length > 0 && (
         <ul aria-label="Supply routes on the map" className="sr-only">
-          {drawnRoutes.map(({ key, route }) => (
-            <li key={key}>{byId.get(route.from_location_id)?.name ?? route.from_location_id} to {byId.get(route.to_location_id)?.name ?? route.to_location_id}: {routeText(route)}</li>
+          {drawnRoutes.flatMap(({ both }) => both).map((route) => (
+            <li key={`${route.from_location_id}→${route.to_location_id}`}>{byId.get(route.from_location_id)?.name ?? route.from_location_id} to {byId.get(route.to_location_id)?.name ?? route.to_location_id}: {routeText(route)}</li>
           ))}
         </ul>
       )}
