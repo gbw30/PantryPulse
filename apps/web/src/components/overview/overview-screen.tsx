@@ -18,7 +18,8 @@ import { LocationInspector } from "./location-inspector";
 import { DangerLegend } from "./risk-legend";
 import { SiteListPanel, readSort, saveSort } from "./site-list-panel";
 import { SitePanel } from "./site-panel";
-import { arrangeSites, buildSiteRows, summaryLine, type SiteSort } from "./site-rows";
+import { arrangeSites, buildSiteRows, horizonText, summaryLine, type SiteSort } from "./site-rows";
+import { dayCount } from "./site-story";
 
 type View = "list" | "table";
 type Read<T> = { status: "loading" } | { status: "error"; code: string } | { status: "ready"; value: T };
@@ -119,7 +120,7 @@ export function OverviewScreen({ network }: { network: Network }) {
   }));
   const location = selected ? byId.get(selected) : undefined;
   const panelSite = listView && selected ? siteRows.find((r) => r.locationId === selected) : undefined;
-  const inspected = forecastRunId && location && details ? location : undefined;
+  const inspected = location && details ? location : undefined;
   // Prev/Next follow the list as shown (its sort and search), or the whole list for a site the search leaves out.
   const order = (q: string) => Object.values(arrangeSites(siteRows, { sort, query: q })).flat().map((r) => r.locationId).filter((id) => byId.has(id));
   const filtered = order(query);
@@ -157,7 +158,7 @@ export function OverviewScreen({ network }: { network: Network }) {
     </div>
   );
 
-  const forecastLine = current ? `Forecast run ${runDate(current.recorded_at)}${horizon ? ` · next ${horizon} days` : ""}` : null;
+  const forecastLine = current ? `Forecast run ${runDate(current.recorded_at)}${horizon ? ` · next ${dayCount(horizon)}` : ""}` : null;
   const control = presenter && runs.status === "ready" && (
     <div role="group" aria-label="Presenter controls"><RunForecast network={network} latest={runs.latest} onDone={reload} /></div>
   );
@@ -211,7 +212,7 @@ export function OverviewScreen({ network }: { network: Network }) {
               {!listView && (
                 <div className="grid gap-1">
                   <p className="font-serif text-[22px] leading-tight font-medium">{summaryLine(rows).headline}</p>
-                  <p className="text-[13px] text-muted-foreground">Next 7 days</p>
+                  <p className="text-[13px] text-muted-foreground">{horizonText(horizon)}</p>
                 </div>
               )}
               {viewSwitch}
@@ -222,7 +223,7 @@ export function OverviewScreen({ network }: { network: Network }) {
             // starts it afresh (the first run's ranked groups don't inherit the open Not ranked group).
             <div hidden={panelSite !== undefined} className="min-w-0">
               <SiteListPanel key={forecastRunId ?? "no-run"} rows={siteRows} query={query} onQueryChange={setQuery} sort={sort} onSortChange={(s) => { setSort(s); saveSort(s); }}
-                selectedId={selected} onSelect={select} canSelect={(id) => byId.has(id)} />
+                selectedId={selected} onSelect={select} canSelect={(id) => byId.has(id)} days={horizon} />
             </div>
           )}
           {panelSite && (
@@ -268,10 +269,11 @@ export function OverviewScreen({ network }: { network: Network }) {
             )}
           </div>
         )}
-        {inspected && forecastRunId && (
+        {inspected && (
           <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
             <LocationInspector key={inspected.location_id} network={network} forecastRunId={forecastRunId} location={inspected} onClose={closeDetails}
-              drivingProductId={ranked?.rows.find((r) => r.location_id === inspected.location_id)?.driving_product_id} />
+              drivingProductId={ranked?.rows.find((r) => r.location_id === inspected.location_id)?.driving_product_id} label={label}
+              routes={routes.status === "ready" ? routes.value.routes.filter((r) => !r.disabled && (r.from_location_id === inspected.location_id || r.to_location_id === inspected.location_id)) : null} />
           </div>
         )}
       </div>

@@ -90,6 +90,37 @@ test("@V1-A20 with no forecast run, every site is listed under Not ranked with i
   expect(calls.filter((c) => c.path.endsWith("/danger") || c.path.endsWith("/projection")), "no ranking or projection without a run").toEqual([]);
 });
 
+// W5A-10d U2: "Site details still works" with no forecast (spec §4.12): the place and its routes, and "No forecast yet"
+// where projected days would go, never 0 or an empty chart, and no projection is asked for.
+test("@V1-A20 with no forecast run, Site details opens from a Not ranked site with its place, its routes and No forecast yet", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const pantry = locations.locations.find((l) => l.role !== "hub" && l.latitude !== null)!;
+  const routeList = example("RouteList");
+  const calls = await open(page, {
+    [`GET networks/${network.id}/forecasts`]: { body: { network_id: network.id, runs: [] } },
+    [`GET networks/${network.id}/routes`]: { body: { ...routeList, routes: [{ ...routeList.routes[1], from_location_id: "H-1", to_location_id: pantry.location_id }] } },
+  });
+  const sites = overview(page).getByRole("region", { name: "Sites" });
+  await sites.getByRole("list", { name: "Not ranked" }).getByRole("button", { name: new RegExp(`^${pantry.name},`) }).click();
+  const panel = overview(page).getByRole("region", { name: `Site panel · ${pantry.name}` });
+  const details = panel.getByRole("button", { name: "Site details" });
+  await expect(details).toBeVisible();
+  await details.click();
+  const inspector = overview(page).getByRole("region", { name: `Site inspector · ${pantry.name}` });
+  await expect(inspector.getByRole("heading", { name: pantry.name })).toBeFocused();
+  await expect(inspector.getByText(`Pantry · ${pantry.location_id} · Gainesville, FL · ${pantry.latitude}, ${pantry.longitude}`, { exact: true })).toBeVisible();
+  await expect(inspector.getByText("No forecast yet", { exact: true })).toBeVisible();
+  await expect(inspector.getByRole("list", { name: "Supply routes" }).getByRole("listitem"))
+    .toHaveText([`${locations.locations[0].name} (H-1) to ${pantry.name} (${pantry.location_id}): 61.8 mi · 1 day`]);
+  await expect(inspector.getByRole("table")).toHaveCount(0);
+  await expect(inspector.getByRole("figure")).toHaveCount(0);
+  await expect(inspector.getByText("Loading the projection…")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(inspector).toHaveCount(0);
+  await expect(details).toBeFocused();
+  expect(calls.filter((c) => c.path.endsWith("/danger") || c.path.endsWith("/projection")), "no ranking or projection without a run").toEqual([]);
+});
+
 test("@V1-A20 a failed ranking request shows an error with Retry, and Retry asks again", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   let fail = true;

@@ -16,6 +16,12 @@ const place = (location_id: string, name: string, over: Partial<Location> = {}):
 });
 
 describe("rowSubtitle", () => {
+  // W5A-10d U3: a one-day horizon says "1 day", never "1 days".
+  it("a horizon of 1 says 1 day, of 7 says 7 days", () => {
+    expect(rowSubtitle(dangerRow({}), 1)).toBe("ICECRM · 18 each short in 1 day, from Nov 15");
+    expect(rowSubtitle(dangerRow({ first_deficit_date: null, driving_units: 0 }), 1)).toBe("ICECRM · no shortfall in the next 1 day");
+    expect(rowSubtitle(dangerRow({ first_deficit_date: null, driving_units: 0 }), 7)).toBe("ICECRM · no shortfall in the next 7 days");
+  });
   it("names the product, its units and the first day short", () => {
     expect(rowSubtitle(dangerRow({}), 7)).toBe("ICECRM · 18 each short in 7 days, from Nov 15");
   });
