@@ -65,6 +65,15 @@ Status values: `todo`, `in progress`, `done`, `blocked (<reason or CR id>)`.
 
 ## Lead carry-forward (2026-11-16, restored after a machine restart)
 
+**Resume here (save point, 2026-11-22 early morning).** Lane `lane/w5a-web` is local at this commit; nothing after `90741e7` is pushed. The stage 2 gate's second pass found one ux blocker (route labels beside the wrong line in a star), fixed on branch `w5a-11` (builder worktree `.claude/worktrees/agent-af636f61903aea4d2`, clean, base `76de40e`): `e8a748c` B1 labels on their own line, `d89397c` S1 a pick fits the site and its partners, `088317a`+`25a618a` S3 only the picked site's routes are labelled, `ed97687` N1 opaque map controls and legend, `5c81cd3` star test floor of 3 labels at 1024 (**lead to review: a lowered floor may weaken B1's test**). **Not done:** S2 (row reads "in 7 days, from …"; make it "over the next 7 days, from …" like the story), the builder's final runs (whole mocked suite, typecheck/lint/unit), and its handback. Steps:
+
+1. Start Docker Desktop if needed, then `docker start pp-ci-postgres` (stopped at the save point).
+2. Review `w5a-11` (`git log 76de40e..w5a-11`, the `5c81cd3` floor), do S2 (a small builder task), run the focused specs and the whole mocked suite with `--workers=2` on a quiet machine (`uptime`; other projects' dev servers raise load and cause timeouts).
+3. Merge into the lane (`git merge --no-ff`, the lane has `14a4165` and this note on top of `76de40e`).
+4. Re-run the gate: full gate with PP19 isolation, production build, connected capture and specs (`RUN=/tmp/ppw5aNN`, a new dir each time).
+5. Final verifier (it has not yet seen W5A-10/11) and a short ux-critic check of the labels.
+6. Ask Gabriel to approve the push and PR 2. Open decisions for him: A boxed panels, B sample-network buttons, C old worktrees, D all-High sample, E narrow map at 1024–1279.
+
 **Paused (2026-11-21, Gabriel needed Docker).** W5A-09 WIP is commit `b8fa7f5` on branch `w5a-09` (builder worktree `.claude/worktrees/agent-a8f707661d623bbc0`, clean), based on `b27801a`. It holds the v1-a11y atlas rewrite, `atlas-overlap.spec.ts` and the capture edits; the builder reported all 13 red-run mutations failing at the intended line and reverted. Still to do: the whole mocked suite, `npm run check`, the builder's handback, a lead review, then fast-forward the lane. `pp-ci-postgres` is stopped; start it again before any API test.
 
 **Resume here (quick save, 2026-11-16 evening).** `lane/w5a-web` is local at `7ade846` and holds W5A-04 to W5A-08 plus the lead's Next 16.4.6 bump. Nothing after `90741e7` is pushed. Steps:
