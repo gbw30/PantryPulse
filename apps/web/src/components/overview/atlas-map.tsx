@@ -82,7 +82,8 @@ export const routeLabel = (route: MapRoute) =>
   route.method === "straight_line_estimate" && route.road_miles !== null ? `≈ ${distance(route)}` : distance(route);
 /** The routes list's words: the estimate is named as `route-list.tsx` names it. */
 export const routeText = (route: MapRoute) => `${distance(route)}${route.method === "straight_line_estimate" ? `, ${routeMethodLabel(route)}` : ""}`;
-const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, gap: 4 }; // 11 px text, measured generously so a box never undercounts
+// 11 px text, measured generously so a box never undercounts; `line` keeps other lines a stroke clear; `arrow` boxes an arrowhead.
+const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, line: 2, arrow: 10 };
 const sameTrip = (a: MapRoute, b: MapRoute) => a.method === b.method && a.travel_days === b.travel_days
   && (a.road_miles === null || b.road_miles === null ? a.road_miles === b.road_miles : Number(a.road_miles) === Number(b.road_miles));
 /** One entry per line to draw: a route, or both directions of a site pair when their method, miles and days match. */
@@ -105,30 +106,43 @@ type Point = { x: number; y: number };
 /** `route` is the first direction; `both` holds the way back too when the pair is drawn as one two-way line. */
 type DrawnRoute = { key: string; route: MapRoute; both: MapRoute[]; from: Point; to: Point; mid: Point; strong: boolean; label: (Point & { box: Box }) | null };
 
+/** Does the segment a→b enter the box? (Liang–Barsky clipping.) */
+function crossesBox(a: Point, b: Point, box: Box): boolean {
+  let lo = 0, hi = 1;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  for (const [p, q] of [[-dx, a.x - box.left], [dx, box.right - a.x], [-dy, a.y - box.top], [dy, box.bottom - a.y]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) lo = Math.max(lo, r); else hi = Math.min(hi, r);
+    if (lo > hi) return false;
+  }
+  return true;
+}
+const around = (p: Point, w: number, h: number): Box => ({ left: p.x - w / 2, top: p.y - h / 2, right: p.x + w / 2, bottom: p.y + h / 2 });
+
 /**
- * Places each route's label beside its line (either side, at the middle or a third of the way, then pushed out by up to a
- * marker's size), skipping a spot that
- * would cover a marker, another label or the control block, or leave the view. A label that fits nowhere is left out;
- * the route list for screen readers still names it.
+ * Places each route's label on its own line (the line runs under the label's halo), so a label never reads as a
+ * neighbour's (W5A-11). It tries points along the line from the picked end (else the supplying end), favouring the half
+ * away from that crowded shared end, and skips a spot that would touch another route's line, a marker, a one-way
+ * arrowhead, another label or the control block, or leave the view. A label that fits nowhere is left out; the route
+ * list for screen readers still names it. The way back of the same pair shares the segment, so it is no obstacle.
  */
-function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], size: { width: number; height: number }): DrawnRoute[] {
-  const taken: Box[] = [...markers, { left: size.width - CONTROLS_PX, top: 0, right: size.width, bottom: 120 }];
+function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], size: { width: number; height: number }, selectedId: string | null): DrawnRoute[] {
+  const arrows = routes.filter((r) => r.both.length === 1).map((r) => around(r.mid, ROUTE_LABEL_PX.arrow, ROUTE_LABEL_PX.arrow));
+  const taken: Box[] = [...markers, ...arrows, { left: size.width - CONTROLS_PX, top: 0, right: size.width, bottom: 120 }];
   return routes.map((r) => {
-    const text = routeLabel(r.route);
-    const w = text.length * ROUTE_LABEL_PX.char + ROUTE_LABEL_PX.pad;
-    const h = ROUTE_LABEL_PX.height;
-    const dx = r.to.x - r.from.x, dy = r.to.y - r.from.y, len = Math.hypot(dx, dy) || 1;
-    const [nx, ny] = [-dy / len, dx / len]; // unit normal
-    const off = (Math.abs(nx) * w) / 2 + (Math.abs(ny) * h) / 2 + ROUTE_LABEL_PX.gap; // clears the line by the box's extent
-    // Nearest spot first; a short line between two markers needs its label pushed clear of them.
-    for (const push of [0, MARKER_PX / 2, MARKER_PX]) for (const along of [0.5, 0.35, 0.65]) {
-      for (const side of [1, -1]) {
-        const x = r.from.x + dx * along + nx * (off + push) * side, y = r.from.y + dy * along + ny * (off + push) * side;
-        const box = { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
-        if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height || taken.some((b) => hits(box, b))) continue;
-        taken.push(box);
-        return { ...r, label: { x, y, box } };
-      }
+    const w = routeLabel(r.route).length * ROUTE_LABEL_PX.char + ROUTE_LABEL_PX.pad;
+    const back = `${r.route.to_location_id}→${r.route.from_location_id}`;
+    const others = routes.filter((o) => o.key !== r.key && o.key !== back);
+    const [near, far] = r.route.to_location_id === selectedId ? [r.to, r.from] : [r.from, r.to];
+    for (const along of [0.6, 0.75, 0.5, 0.85, 0.4]) {
+      const x = near.x + (far.x - near.x) * along, y = near.y + (far.y - near.y) * along;
+      const box = around({ x, y }, w, ROUTE_LABEL_PX.height);
+      const clear = around({ x, y }, w + 2 * ROUTE_LABEL_PX.line, ROUTE_LABEL_PX.height + 2 * ROUTE_LABEL_PX.line);
+      if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height || taken.some((b) => hits(box, b))
+        || others.some((o) => crossesBox(o.from, o.to, clear))) continue;
+      taken.push(box);
+      return { ...r, label: { x, y, box } };
     }
     return { ...r, label: null };
   });
@@ -242,7 +256,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
       const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
       return [{ key: `${route.from_location_id}→${route.to_location_id}`, route, both, from, to, mid, strong: touches(route, selectedId) }];
     }).sort((a, b) => Number(b.strong) - Number(a.strong)), // the selected site's labels claim their places first
-    markerBoxes, size,
+    markerBoxes, size, selectedId,
   ) : [];
   const cities = fit && size && basemap && basemap !== "error"
     ? cityLabels(basemap.cities, (city) => {
@@ -350,8 +364,12 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
                 ))}
                 <g fontSize="11" textAnchor="middle" dominantBaseline="central" className="tabular-nums">
                   {drawnRoutes.map(({ key, route, label: spot, strong }) => spot && (
-                    <text key={key} data-route-label={key} x={spot.x} y={spot.y} fill={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} fontWeight={strong ? 600 : 400}
-                      stroke="var(--pp-canvas)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{routeLabel(route)}</text>
+                    <g key={key}>
+                      {/* The halo: the line runs under the label, never through its text. */}
+                      <rect x={spot.box.left} y={spot.box.top} width={spot.box.right - spot.box.left} height={spot.box.bottom - spot.box.top} rx={3} fill="var(--pp-canvas)" />
+                      <text data-route-label={key} x={spot.x} y={spot.y} fill={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} fontWeight={strong ? 600 : 400}
+                        stroke="var(--pp-canvas)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{routeLabel(route)}</text>
+                    </g>
                   ))}
                 </g>
               </g>
