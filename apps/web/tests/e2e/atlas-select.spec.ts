@@ -28,16 +28,16 @@ const routes: Schemas["RouteList"] = { ...example("RouteList"), network_id: netw
 const name = Object.fromEntries(locations.locations.map((l) => [l.location_id, l.name]));
 const BAND: Record<string, string> = { "H-1": "not ranked", "P-07": "Low danger", "P-20": "Medium danger", "P-21": "High danger" };
 
-async function open(page: Page, { reduce = true } = {}) {
+async function open(page: Page, { reduce = true, viewport = { width: 1440, height: 900 }, routeList = routes } = {}) {
   await mockV1(page, {
     "GET networks": { body: { networks: [network] } },
     ...publishedRun(network, ranking.forecast_run_id),
     [`GET networks/${network.id}/danger`]: { body: ranking },
     [`GET networks/${network.id}/locations`]: { body: locations },
-    [`GET networks/${network.id}/routes`]: { body: routes },
+    [`GET networks/${network.id}/routes`]: { body: routeList },
     [`GET networks/${network.id}/projection`]: { status: 404, body: envelope("NOT_FOUND") },
   });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize(viewport);
   await page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
   await page.goto("/overview");
   await expect(marker(page, "P-21")).toBeVisible();
@@ -102,7 +102,7 @@ test("@V1-A20 picking a site that is not on the map leaves a panned map exactly 
 test("@V1-A20 with a site picked, other markers fade but stay clickable; the site and its route partners stay full", async ({ page }) => {
   await open(page);
   for (const id of ["H-1", "P-07", "P-20", "P-21"]) expect(await glyphOpacity(marker(page, id))).toBe(1);
-  // The hub sits mid-map, so after the map centres it the faded markers are still in view to click.
+  // The pick zooms to the hub and its one partner (W5A-11); Fit all, below, brings the faded markers back in view to click.
   await marker(page, "H-1").click();
   await expect(panel(page, "H-1")).toBeVisible();
   // H-1 supplies P-07; the P-07 → P-21 route is disabled, so P-21 is no partner.
@@ -116,6 +116,7 @@ test("@V1-A20 with a site picked, other markers fade but stay clickable; the sit
     expect(opacity).toBeGreaterThan(0.5);
     expect(opacity).toBeLessThan(1);
   }
+  await map(page).getByRole("button", { name: "Fit all" }).click();
   await marker(page, "P-20").click();
   await expect(panel(page, "P-20")).toBeVisible();
   await expect(marker(page, "P-20")).not.toHaveAttribute("data-faded");
@@ -123,4 +124,32 @@ test("@V1-A20 with a site picked, other markers fade but stay clickable; the sit
   await page.keyboard.press("Escape");
   await expect(panel(page, "P-20")).toHaveCount(0);
   for (const id of ["H-1", "P-07", "P-20", "P-21"]) await expect(marker(page, id)).not.toHaveAttribute("data-faded");
+});
+
+// W5A-11 S1: a pick fits the site and all its route partners, so a partner never falls off the edge. Westgate (P-21,
+// the far west) supplies Eastside (P-07, the far east): centring Westgate alone pushes Eastside out of the map.
+const across: Schemas["RouteList"] = { ...routes, routes: [...routes.routes, { ...routes.routes[1], from_location_id: "P-21", to_location_id: "P-07", disabled: false }] };
+const inside = async (page: Page, id: string) => {
+  const [m, v] = [(await marker(page, id).boundingBox())!, (await view(page).boundingBox())!];
+  return m.x >= v.x && m.y >= v.y && m.x + m.width <= v.x + v.width && m.y + m.height <= v.y + v.height;
+};
+for (const viewport of [{ width: 1024, height: 768 }, { width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`@V1-A20 picking a site fits it and every route partner inside the map at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await open(page, { viewport, routeList: across });
+    const first = await transform(page);
+    await row(page, "P-21").click();
+    await expect(panel(page, "P-21")).toBeVisible();
+    await expect.poll(() => transform(page), "the pick moves the map").not.toBe(first);
+    for (const id of ["P-21", "P-07"]) expect(await inside(page, id), `${id} lies inside the map`).toBe(true);
+  });
+}
+
+test("@V1-A20 turning All supply routes on fits every site again", async ({ page }) => {
+  await open(page);
+  const first = await transform(page);
+  await row(page, "P-21").click();
+  await expect.poll(() => transform(page)).not.toBe(first);
+  await map(page).getByRole("button", { name: "Layers" }).click();
+  await map(page).getByRole("checkbox", { name: "All supply routes" }).check();
+  await expect.poll(() => transform(page)).toBe(first);
 });

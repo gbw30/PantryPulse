@@ -104,13 +104,14 @@ export function usePanZoom({ minK, maxK }: { minK: number; maxK: number }) {
 
   const zoomBy = (f: number) => { stop(); zoomAt(f, centre()); };
   const panBy = (dx: number, dy: number) => { stop(); const t = latest.current; apply({ ...t, x: t.x + dx, y: t.y + dy }); };
-  const fitAll = () => { stop(); apply(FITTED); };
-  /** Centres map point `p` at zoom `k` (default: the current zoom); one step under reduced motion. Stable across renders. */
-  const flyTo = useCallback((p: Point, k?: number) => {
+  const fitAll = useCallback(() => { stop(); apply(FITTED); }, [stop, apply]);
+  /** Puts map point `p` at screen point `at` (default: the element's centre) at zoom `k` (default: the current zoom); one
+   *  step under reduced motion. Stable across renders. */
+  const flyTo = useCallback((p: Point, k?: number, at?: Point) => {
     stop();
     const from = latest.current;
     const kk = clamp(k ?? from.k, minK, maxK);
-    const c = { x: (element.current?.clientWidth ?? 0) / 2, y: (element.current?.clientHeight ?? 0) / 2 };
+    const c = at ?? { x: (element.current?.clientWidth ?? 0) / 2, y: (element.current?.clientHeight ?? 0) / 2 };
     const to = { x: c.x - p.x * kk, y: c.y - p.y * kk, k: kk };
     if (reducedMotion()) { apply(to); return; }
     const start = performance.now();

@@ -207,15 +207,33 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
     return fitSites(points, { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height }, PADDING_PX);
   }, [placeKey, size]);
 
-  // Picking a site (list row, marker, Prev/Next) centres it (spec §4.1, §4.2); a site with no coordinates is not placed,
-  // so the map stays where it is (Review Focus 2). Keyed on the pick, so a resize or a re-render never re-flies.
+  // The picked site's partners on its enabled routes: the map fits them with it, and they keep full strength.
+  const partnerIds = selectedId === null ? [] : [...new Set(routes.flatMap((r) => (!r.disabled && touches(r, selectedId)
+    ? [r.from_location_id === selectedId ? r.to_location_id : r.from_location_id] : [])))].sort();
+  const pickKey = selectedId === null ? null : JSON.stringify([selectedId, ...partnerIds]);
+
+  // Picking a site (list row, marker, Prev/Next) fits it and its route partners into the first view's padded area at up
+  // to the closest zoom, or centres it when it has none (spec §4.1, §4.2, W5A-11). A site with no coordinates is not
+  // placed, so the map stays where it is (Review Focus 2). Keyed on the pick and its partners (routes can arrive after
+  // the pick), so a resize or a re-render never re-flies.
   const flownFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!fit || selectedId === flownFor.current) return;
-    flownFor.current = selectedId;
-    const site = fit.placed.find((p) => p.locationId === selectedId);
-    if (site) centreOn(site);
-  }, [selectedId, fit, centreOn]);
+    if (!fit || !size || pickKey === flownFor.current) return;
+    flownFor.current = pickKey;
+    const ids: string[] = pickKey ? JSON.parse(pickKey) : [];
+    const site = fit.placed.find((p) => p.locationId === ids[0]);
+    if (!site) return;
+    const group = fit.placed.filter((p) => ids.includes(p.locationId) && Number.isFinite(p.x) && Number.isFinite(p.y));
+    if (group.length < 2) { centreOn(site); return; }
+    const xs = group.map((p) => p.x), ys = group.map((p) => p.y);
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const area = { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height };
+    const k = Math.min((area.width - 2 * PADDING_PX) / Math.max(right - left, 1e-6), (area.height - 2 * PADDING_PX) / Math.max(bottom - top, 1e-6));
+    flyTo({ x: (left + right) / 2, y: (top + bottom) / 2 }, Math.min(k, MAX_K), { x: area.width / 2, y: area.height / 2 });
+  }, [pickKey, fit, size, centreOn, flyTo]);
+
+  // Turning "All supply routes" on shows the whole network again.
+  useEffect(() => { if (showAllRoutes) fitAll(); }, [showAllRoutes, fitAll]);
 
   const paths = useMemo(() => {
     if (!fit || !size || !basemap || basemap === "error") return null;
@@ -234,7 +252,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
 
   const byId = new Map(sites.map((s) => [s.locationId, s]));
   // With a site picked, the markers off its enabled routes fade (opacity only; shape and text stay).
-  const fullStrength = new Set(selectedId === null ? [] : [selectedId, ...routes.flatMap((r) => (!r.disabled && touches(r, selectedId) ? [r.from_location_id, r.to_location_id] : []))]);
+  const fullStrength = new Set(selectedId === null ? [] : [selectedId, ...partnerIds]);
   const unplaced = sites.length - located.length;
   const screen = (c: Cluster) => ({ x: c.x + t.x, y: c.y + t.y });
   const markerBoxes: Box[] = clusters.map((c) => {

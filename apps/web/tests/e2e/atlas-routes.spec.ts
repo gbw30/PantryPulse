@@ -75,13 +75,12 @@ test("@V1-A20 no route is drawn until a site is picked; then only its enabled ro
   expect(await drawn(map)).toEqual(["H-1→P-20"]);
   await expect(map.locator('[data-route-label="H-1→P-20"]')).toHaveText("2 days"); // no road miles: days only
 
-  // P-07's disabled route to P-21 is not drawn. Its line from the hub is too short here to hold the label on it, so the
-  // label is left out and the routes list still names the route (W5A-11).
+  // P-07's disabled route to P-21 is not drawn. The pick fits P-07 and the hub (W5A-11), so their short line grows long
+  // enough to hold its label.
   await map.getByRole("button", { name: marker("P-07") }).click();
   await expect(lines(map)).toHaveCount(1);
   expect(await drawn(map)).toEqual(["H-1→P-07"]);
-  await expect(map.locator('[data-route-label="H-1→P-07"]')).toHaveCount(0);
-  await expect(map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem")).toHaveText([/: 42\.3 mi · 1 day$/]);
+  await expect(map.locator('[data-route-label="H-1→P-07"]')).toHaveText("42.3 mi · 1 day");
 
   // The hub: its three placed routes (P-12 has no coordinates), each with a direction mark, no label over a marker.
   await map.getByRole("button", { name: marker("H-1") }).click();
