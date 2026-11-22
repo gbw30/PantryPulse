@@ -24,10 +24,35 @@ export async function recordMotion(page: Page) {
       infinite: animation?.effect?.getComputedTiming().iterations === Infinity,
       endMs: Number(animation?.effect?.getComputedTiming().endTime ?? 0),
     });
+    // Every @keyframes rule of that name, nested ones included (union, so a shadowed rule can only add props); "unknown" if none.
+    const keyframeProps = (name: string) => {
+      const found = new Set<string>();
+      const walk = (rules: CSSRuleList) => Array.from(rules).forEach((rule) => {
+        if (rule instanceof CSSKeyframesRule && rule.name === name) Array.from(rule.cssRules).forEach((frame) => Array.from((frame as CSSKeyframeRule).style).forEach((p) => found.add(p)));
+        else if ("cssRules" in rule) walk((rule as CSSGroupingRule).cssRules);
+      });
+      for (const sheet of Array.from(document.styleSheets)) try { walk(sheet.cssRules); } catch { /* a cross-origin sheet: unreadable */ }
+      return found.size ? [...found] : ["unknown"];
+    };
+    // Its computed animation-* entry (shorter lists repeat); NaN ms if the element no longer names it.
+    const cssTiming = (target: Element, name: string, pseudo: string) => {
+      const style = getComputedStyle(target, pseudo || null);
+      const i = style.animationName.split(",").map((n) => n.trim()).indexOf(name);
+      if (i < 0) return { infinite: false, endMs: NaN };
+      const at = (list: string) => { const parts = list.split(","); return parts[i % parts.length].trim(); };
+      const ms = (time: string) => parseFloat(time) * (time.endsWith("ms") ? 1 : 1000);
+      const count = at(style.animationIterationCount);
+      return count === "infinite" ? { infinite: true, endMs: Infinity }
+        : { infinite: false, endMs: Math.max(ms(at(style.animationDelay)) + ms(at(style.animationDuration)) * Number(count), 0) };
+    };
     document.addEventListener("animationstart", (event) => {
       const target = event.target as Element;
-      // One that ended before it could be read counts as motion ("unknown"): the check fails closed.
-      record("css-animation", event.animationName, target.getAnimations().find((a) => (a as CSSAnimation).animationName === event.animationName), target, ["unknown"]);
+      const animation = target.getAnimations().find((a) => (a as CSSAnimation).animationName === event.animationName);
+      if (animation) return record("css-animation", event.animationName, animation, target);
+      // Under load it can end before this handler runs and is no longer listed: read it from its CSS. What can't be read
+      // stays "unknown" / NaN ms, which both checks count as failing (fail closed).
+      started.push({ kind: "css-animation", name: event.animationName, target: label(target), props: keyframeProps(event.animationName),
+        ...cssTiming(target, event.animationName, event.pseudoElement) });
     }, true);
     document.addEventListener("transitionrun", (event) => {
       const target = event.target as Element;

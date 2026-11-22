@@ -134,3 +134,27 @@ test("@V1-A20 the site inspector enters with a short fade and lift, and appears 
   await SCREENS["atlas ranking and site inspector"](page);
   expect((await started(page)).filter((a) => a.target.includes("Site inspector")), "no animation at all, not even a fade").toEqual([]);
 });
+
+// The recorder itself (W5A-10c): under load a 200 ms animation can end before its animationstart handler runs, when the
+// page no longer lists it. The recorder then reads it from its CSS, so it is neither "unknown" nor 0 ms long.
+test("@V1-A20 the motion recorder describes a 200 ms slide that ended before its start event was handled", async ({ page }) => {
+  await recordMotion(page);
+  await page.route("**/motion-probe", (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html><style>
+    @keyframes probe-in { from { opacity: 0; transform: translateX(12px); } }
+    .probe-in { animation: probe-in 200ms ease-out backwards; }
+  </style><div id="probe">probe</div>` }));
+  await page.goto("/motion-probe");
+  const ended = await page.evaluate(() => new Promise<boolean>((done) => {
+    const probe = document.getElementById("probe")!;
+    // Seen apart from the recorder: whether the animation was already gone when its start event ran.
+    probe.addEventListener("animationstart", () => done(probe.getAnimations().length === 0));
+    probe.className = "probe-in";
+    // A 400 ms long task right after the frame that starts the animation holds its start event back until after it ends.
+    requestAnimationFrame(() => setTimeout(() => { const until = performance.now() + 400; while (performance.now() < until); }));
+  }));
+  expect(ended, "the animation had ended before its start event was handled").toBe(true);
+  const [entry, ...rest] = await started(page);
+  expect(rest).toEqual([]);
+  expect({ ...entry, props: [...entry.props].sort() })
+    .toEqual({ kind: "css-animation", name: "probe-in", props: ["opacity", "transform"], infinite: false, endMs: 200, target: "div#probe" });
+});
