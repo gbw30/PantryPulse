@@ -18,7 +18,7 @@ from app.workers.testing import REGISTRY
 
 API_ROOT = Path(__file__).resolve().parents[2]
 URL_ENV = "PP_TEST_DATABASE_URL"
-SCHEMA = "wq_test"
+SCHEMA = "wq_test" + os.environ.get("PP_TEST_SHARD", "")  # own queue schema per --shards process
 
 # Short, explicit test profile. Production values are asserted by the pure policy tests.
 TEST_PROFILE = RuntimeProfile(

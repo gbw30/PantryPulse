@@ -90,7 +90,7 @@ jobs:
       - run: npm ci
       - run: uv sync --frozen --project apps/api
       - name: All backend tests including actual Linux processes and PostgreSQL
-        run: uv run --frozen --directory apps/api pytest -q --junitxml=../../artifacts/backend.xml
+        run: uv run --frozen --directory apps/api pytest -q --shards=3 --junitxml=../../artifacts/backend.xml
       - name: Reject skipped backend gates
         run: python scripts/quality/require-test-evidence.py artifacts/backend.xml
       - run: apps/api/.venv/bin/python scripts/or/verify_budget_evidence.py docs/optimization/evidence/budget-sweep-v2.json
