@@ -229,3 +229,20 @@ def test_probe_draw_equals_pack():
                 assert drawn(verify._draw, known, wanted) == expected, (product.id, units)
                 outcomes.add(expected if isinstance(expected, str) else "PACKED")
     assert outcomes == {"PACKED", "NEGATIVE_QUANTITY", "SOURCE_OVERDRAWN", "ROUTE_NOT_ALLOWED"}
+
+
+def test_probe_refuses_a_quantity_no_transfer_can_hold():
+    """v3.pack refuses more units than one transfer record allows; the probe builds no record, so it
+    must refuse them too, with the same words."""
+    s = network("retail")
+    product = s.products[0].id
+    lane = next(iter(verify._product_rows(s, product).lanes.values()))
+    lot = lane.batches[0].model_copy(update={"quantity": 100_000})
+    s = s.model_copy(update={
+        "batches": (lot, lot.model_copy(update={"id": f"{lot.id}-2"})),
+        "routes": (lane.route,),
+    })
+    lanes = verify._product_rows(s, product).lanes
+    found = [drawn(verify._draw, lanes, {lane.key: units}) for units in (100_000, 100_001)]
+    assert found == [drawn(pack, s, {lane.key: units}) for units in (100_000, 100_001)]
+    assert isinstance(found[0], list) and "less than or equal to 100000" in found[1]

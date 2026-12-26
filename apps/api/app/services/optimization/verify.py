@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import NamedTuple
 
 from app.schemas.or_outputs import Candidate, VerificationReport
-from app.schemas.v1_planning import BatchV3, RouteV3
+from app.schemas.v1_planning import BatchV3, RouteV3, TransferV3
 from app.services.optimization.candidates import k_nearest, prepare_problem
 from app.services.optimization.canonical import operational_hash
 from app.services.optimization.metrics import evaluate
@@ -499,6 +499,17 @@ def _draw(lanes, quantities) -> list[Packed]:
                 splits.append((b.id, take))
         if need:
             raise ValueError("SOURCE_OVERDRAWN")
+        if quantities[lane.key] > 100_000:  # Count's limit: the record refuses it, as in v3.pack
+            TransferV3(
+                id=lane.id,
+                product_id=lane.product_id,
+                from_location_id=lane.from_location_id,
+                to_location_id=lane.to_location_id,
+                quantity=quantities[lane.key],
+                ship_date=lane.arrival_date - timedelta(days=lane.route.travel_days),
+                arrival_date=lane.arrival_date,
+                batch_ids=tuple(b for b, _ in splits),
+            )
         packed.append(Packed(lane, tuple(splits)))
     if len(packed) != sum(1 for q in quantities.values() if q):
         raise ValueError("ROUTE_NOT_ALLOWED")
