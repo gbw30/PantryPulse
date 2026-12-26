@@ -5,15 +5,17 @@ a large network are planned in forked processes with the results of the serial l
 
 import multiprocessing
 import os
+from dataclasses import replace
 
 import pytest
 
-from app.services.optimization import decompose
+from app.services.optimization import decompose, methods
 from app.services.optimization.baselines import surplus
 from app.services.optimization.decompose import at_risk, protected_senders, solve_each, split
 from app.services.optimization.methods import run_method
 from app.services.optimization.product_model import build_product_model, one_unit_protected
 from app.services.optimization.projection import project_v3
+from app.services.optimization.retail import ProductOutcome
 from app.services.optimization.v3 import by_product, candidates, pack
 from app.services.optimization.verify import only_product
 from tests.optimization.test_scale_v1 import bench_scenario
@@ -149,3 +151,54 @@ def test_solve_each_raises_what_a_product_raised(forked):
     with pytest.raises(ValueError, match="a"):
         solve_each(work, {"a", "b"})
     assert multiprocessing.active_children() == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "method"), [("retail", "RETAIL_OPTIMIZED"), ("pantry", "CLASSICAL_GP")]
+)
+@pytest.mark.parametrize("crowded", ["UNKNOWN", "FEASIBLE"])
+@pytest.mark.parametrize("alone", ["solved", "UNKNOWN"])
+def test_a_product_capped_in_the_pool_is_solved_again_alone(
+    mode, method, crowded, alone, forked, monkeypatch
+):
+    """The cap is wall time, so solves that share the machine get less search than a serial run."""
+    s = bench_scenario(16, 12, mode)
+    with monkeypatch.context() as patch:
+        patch.setattr(decompose, "MIN_PARALLEL", 10**9)
+        serial = run_method(s, method, "UNITS")
+    name = f"solve_{mode}_product"
+    real, parent = getattr(methods, name), os.getpid()
+
+    def capped(s, product_id, *args, **kwargs):
+        found = real(s, product_id, *args, **kwargs)
+        status = alone if os.getpid() == parent else crowded
+        if status == "UNKNOWN":
+            return ProductOutcome(product_id, "UNKNOWN", {}, None, None)
+        return found if status == "solved" else replace(found, native_status=status, gap="0.1")
+
+    monkeypatch.setattr(methods, name, capped)
+    result = run_method(s, method, "UNITS")
+    if alone == "solved":
+        assert result == serial
+    elif crowded == "FEASIBLE":  # nothing better alone: the pool's plan stands
+        assert result.verified and result.transfers == serial.transfers
+    else:
+        assert result.failure_reason.startswith("NO_SOLUTION:P")
+
+
+def test_a_failed_fork_is_raised_and_leaves_no_process_behind(forked, monkeypatch):
+    real, forks = os.fork, []
+
+    def fork():
+        forks.append(1)
+        if len(forks) == 2:
+            raise BlockingIOError("Resource temporarily unavailable")
+        return real()
+
+    monkeypatch.setattr(os, "fork", fork)
+    with pytest.raises(BlockingIOError):
+        solve_each(str, {"a", "b"})
+    left = multiprocessing.active_children()
+    for child in left:  # or this test process would wait for them when it exits
+        child.kill()
+    assert left == []
