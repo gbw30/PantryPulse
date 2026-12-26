@@ -1,11 +1,16 @@
 # covers: V1-A17
-"""Per-product slices: the methods read the scenario a fixed number of times, not once per
-product, and every per-product rule gives the same answer on the slice as on the scenario."""
+"""Per-product work: the methods read the scenario a fixed number of times, not once per product,
+every per-product rule gives the same answer on the slice as on the scenario, and the products of
+a large network are planned in forked processes with the results of the serial loop."""
+
+import multiprocessing
+import os
 
 import pytest
 
+from app.services.optimization import decompose
 from app.services.optimization.baselines import surplus
-from app.services.optimization.decompose import at_risk, protected_senders, split
+from app.services.optimization.decompose import at_risk, protected_senders, solve_each, split
 from app.services.optimization.methods import run_method
 from app.services.optimization.product_model import build_product_model, one_unit_protected
 from app.services.optimization.projection import project_v3
@@ -35,7 +40,7 @@ def passes(products, mode, method):
     return len(risky), Counted.passes
 
 
-@pytest.mark.parametrize(
+METHODS = pytest.mark.parametrize(
     ("mode", "method"),
     [
         ("pantry", "EQUAL_SHARE"),
@@ -45,6 +50,9 @@ def passes(products, mode, method):
         ("retail", "RETAIL_OPTIMIZED"),
     ],
 )
+
+
+@METHODS
 def test_scenario_passes_do_not_grow_with_products(mode, method):
     (few, small), (many, large) = passes(4, mode, method), passes(12, mode, method)
     assert few < many
@@ -101,3 +109,43 @@ def test_pack_uses_the_full_candidate_set_of_each_receiver():
 def test_pack_rejects_unknown_ids(key):
     with pytest.raises(ValueError, match="ROUTE_NOT_ALLOWED"):
         pack(bench_scenario(16, 2), {key: 1})
+
+
+@pytest.fixture
+def forked(monkeypatch):
+    """Fork two processes even for a handful of products."""
+    monkeypatch.setattr(decompose, "MIN_PARALLEL", 1)
+    monkeypatch.setattr(decompose, "PROCESSES", 2)
+
+
+@METHODS
+def test_forked_products_give_the_serial_result(mode, method, monkeypatch):
+    s = bench_scenario(16, 12, mode)
+    serial = run_method(s, method, "UNITS")
+    monkeypatch.setattr(decompose, "MIN_PARALLEL", 1)
+    assert serial.verified and serial.transfers
+    assert run_method(s, method, "UNITS") == serial
+
+
+@METHODS
+def test_forked_products_keep_the_method_deadline(mode, method, forked):
+    s = bench_scenario(16, 12, mode)
+    result = run_method(s, method, "UNITS", method_seconds=0)
+    assert not result.verified and result.transfers == ()
+    assert result.failure_reason.startswith("METHOD_TIME_LIMIT:P")
+
+
+def test_solve_each_forks_and_leaves_no_process_behind(forked):
+    found = solve_each(lambda p: (p, os.getpid()), {"b", "a", "c"})
+    assert list(found) == ["a", "b", "c"]  # product order, whatever finished first
+    assert all(p == q and pid != os.getpid() for p, (q, pid) in found.items())
+    assert multiprocessing.active_children() == []
+
+
+def test_solve_each_raises_what_a_product_raised(forked):
+    def work(p):
+        raise ValueError(p)
+
+    with pytest.raises(ValueError, match="a"):
+        solve_each(work, {"a", "b"})
+    assert multiprocessing.active_children() == []

@@ -22,7 +22,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from app.services.optimization.decompose import at_risk, protected_senders, split
+from app.services.optimization.decompose import at_risk, protected_senders, solve_each, split
 from app.services.optimization.kernel import KernelLot, project_kernel
 from app.services.optimization.v3 import (
     RECEIVER_ROLES,
@@ -47,15 +47,13 @@ def heuristic(s, method, measure, baseline, deadline=math.inf) -> HeuristicPlan:
     subs = by_product(s, risky)  # every rule and probe below reads one product only
     cands = {p: candidates(subs[p], p) for p in risky}
     parts = split(s, baseline, risky, measure, cands)
-    quantities = {}
     rows_of = defaultdict(list)
     for d in baseline:
         rows_of[d.product_id].append(d)
-    late = []
-    for p in sorted(risky - parts.starved):
+
+    def plan_one(p) -> dict | None:
         if time.monotonic() >= deadline:
-            late.append(p)
-            continue
+            return None
         sp, rows = subs[p], rows_of[p]
         senders = protected_senders(sp, rows, p)
         usable = [c for c in cands[p] if c.route.from_location_id in senders]
@@ -70,8 +68,12 @@ def heuristic(s, method, measure, baseline, deadline=math.inf) -> HeuristicPlan:
                 if got >= wanted:
                     break
                 fill(sp, p, plan, c.key, wanted - got, parts.shares[p], rows)
-        quantities.update({k: q for k, q in plan.items() if q})
-    return HeuristicPlan(quantities, frozenset(risky), parts.starved, tuple(late))
+        return {k: q for k, q in plan.items() if q}
+
+    plans = solve_each(plan_one, risky - parts.starved)
+    late = tuple(p for p, plan in plans.items() if plan is None)
+    quantities = {k: q for plan in plans.values() for k, q in (plan or {}).items()}
+    return HeuristicPlan(quantities, frozenset(risky), parts.starved, late)
 
 
 def deficits(s, rows) -> list[tuple[str, int]]:

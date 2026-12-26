@@ -11,10 +11,17 @@ at the receiver for its first short day) are reported, never optimized. The unio
 per-product plans is re-checked by verify.verify_plan against the raw scenario.
 """
 
+import ctypes
+import gc
+import os
+import signal
+import sys
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
 from math import lcm
+from multiprocessing import get_context
 
 from app.services.optimization.product_model import _unit_cost, one_unit_protected
 from app.services.optimization.v3 import (
@@ -25,6 +32,37 @@ from app.services.optimization.v3 import (
     dates,
     window_days,
 )
+
+PROCESSES = 6  # the worker's CPU limit (compose.compute.yaml)
+MIN_PARALLEL = 24  # with fewer products the forks cost more than they save
+
+_work = None  # set in each forked process only: solve_each's callable (closures don't pickle)
+
+
+def solve_each(work, products) -> dict:
+    """{product: work(product)}, in product order. After split the products are independent, so a
+    large network runs in forked processes that read the parent's scenario in place. Every solve
+    keeps its own seed, single worker and cap, so the plan doesn't depend on the process count."""
+    products = sorted(products)
+    cpus = len(os.sched_getaffinity(0)) if sys.platform == "linux" else 1
+    size = min(PROCESSES, cpus)
+    if size < 2 or len(products) < MIN_PARALLEL:
+        return {p: work(p) for p in products}
+    with ProcessPoolExecutor(size, get_context("fork"), _adopt, (work, os.getpid())) as pool:
+        return dict(zip(products, pool.map(_run, products), strict=True))
+
+
+def _adopt(work, parent) -> None:
+    global _work
+    _work = work
+    gc.freeze()  # a full collection here would copy the parent's memory page by page
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG: never outlive the method
+    if os.getppid() != parent:
+        os._exit(70)
+
+
+def _run(product_id):
+    return _work(product_id)
 
 
 def floor_shares(cap: int, weights) -> dict:
