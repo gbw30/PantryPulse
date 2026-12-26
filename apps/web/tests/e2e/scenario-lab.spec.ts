@@ -236,12 +236,15 @@ async function showStep(page: Page, width: number, n: number) {
   await expect(step(page, n)).toBeVisible();
 }
 
-/** Waits for a job state by moving the page's clock past each 2.5 s poll. Call page.clock.install() before the page loads. */
+/** Waits for a job state by moving the page's clock past up to four 2.5 s polls. The page still gets 15 s in all, so one
+ *  that polls too slowly fails. Call page.clock.install() before the page loads. */
 async function expectJobState(page: Page, state: string) {
-  await expect(async () => {
+  const reached = page.locator(`[data-job-state="${state}"]`);
+  for (let poll = 0; poll < 4 && !(await reached.isVisible()); poll++) {
     await page.clock.fastForward(2500);
-    await expect(page.locator("[data-job-state]")).toHaveAttribute("data-job-state", state, { timeout: 250 });
-  }).toPass({ timeout: 15_000 });
+    await reached.waitFor({ timeout: 250 }).catch(() => undefined);
+  }
+  await expect(page.locator("[data-job-state]")).toHaveAttribute("data-job-state", state, { timeout: 4000 });
 }
 
 async function expectComparisonResults(page: Page) {
