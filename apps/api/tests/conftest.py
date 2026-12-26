@@ -3,12 +3,14 @@
 ``--shards N`` runs the suite in N processes: this one plus N-1 children of the same command.
 """
 
+import ctypes
 import json
 import os
 import signal
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from itertools import groupby, pairwise
 from pathlib import Path
 
@@ -23,7 +25,7 @@ LONGEST_MODULES = {"test_supervisor", "test_long_solver_runtime", "test_seed", "
 
 def pytest_addoption(parser):
     parser.addoption("--shards", type=int, default=1,
-                     help="run whole test modules in this many processes")
+                     help="run whole test modules in this many processes (Linux)")
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -92,6 +94,8 @@ def pytest_runtestloop(session):
                     children.append(subprocess.Popen(
                         [sys.executable, "-m", "pytest", *config.invocation_params.args,
                          "--junitxml="],  # the parent alone writes the junit file
+                        # PR_SET_PDEATHSIG: a killed run takes its shards with it
+                        preexec_fn=partial(ctypes.CDLL(None).prctl, 1, signal.SIGTERM),
                         cwd=config.invocation_params.dir, stdout=output, stderr=output,
                         env={**os.environ, "PP_TEST_SHARD": shard, "PP_TEST_SHARD_DIR": name}))
             _run_shard(session, folder)
@@ -99,9 +103,11 @@ def pytest_runtestloop(session):
                 child.wait()
                 with open(folder / f"{shard}.jsonl") as stream:
                     for line in stream:
-                        config.hook.pytest_runtest_logreport(
-                            report=config.hook.pytest_report_from_serializable(
-                                config=config, data=json.loads(line)))
+                        report = config.hook.pytest_report_from_serializable(
+                            config=config, data=json.loads(line))
+                        if isinstance(report.longrepr, list):  # a skip's tuple, before JSON
+                            report.longrepr = tuple(report.longrepr)
+                        config.hook.pytest_runtest_logreport(report=report)
         finally:
             for child in children:
                 if child.poll() is None:
