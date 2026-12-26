@@ -16,6 +16,7 @@ Machine: Intel Core Ultra 9 285H, 16 CPUs, 15 GiB RAM, WSL2 6.18.58.1. Compariso
 - The first browser run stopped before its wall time was printed; about 319 s is the time in its junit file.
 - All three runs of each comparison gave the same hash. Hashes repeat only at 500 products: at 100, some solves hit the time cap.
 - `docs/testing/evidence/bench-2026-11-15.json` has pantry 204.5 s and retail 145.6 + 151.2 s. The optimization code has not changed since, so the slower times here come from the machine or setup.
+- **These baselines are too slow, so don't use them to prove a gain.** After a reboot, with little else running, the same commit took 190.1 s for pantry and 290.4 s for retail (one run each, with py-spy attached, same hashes). Other work on the machine had slowed the runs in the table. Every change must be compared with a fresh baseline run in the same quiet session.
 - Known failure on the untouched baseline: `apps/web/tests/e2e/presenter-session.spec.ts:98` finds two "Presenter sign in" buttons. It failed 8 of 10 repeats. Not caused by this sweep.
 - CI `full` job, run 43775434125: 1135 s, of which browser 593 s (52%) and backend tests 394 s (35%).
 
