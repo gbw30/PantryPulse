@@ -96,3 +96,24 @@ def test_fast_path_matches_the_full_checks(demand):
     fast, full = (_run(demand, full_checks=f) for f in (False, True))
     assert fast == full
     assert fast[3]  # some rows were accepted, so the fast path had something to learn from
+
+
+SEEN = CLEAN[0].split(",")[2]  # the latest clean date
+LATER = "L1,P1,2026-12-24,1,demand\n"
+
+
+@pytest.mark.parametrize("lines, last", [
+    pytest.param((), SEEN, id="clean"),
+    pytest.param((LATER,), "2026-12-24", id="later-row"),
+    pytest.param(("L9,P9,2026-12-24,-1,none\n",), "2026-12-24", id="later-row-with-other-errors"),
+    pytest.param(("L1,P1,2026-12-24\n",), SEEN, id="too-few-fields"),
+    # csv reads the later date as part of a quoted cell that starts on a line with a seen date
+    pytest.param((f'L1,P1,{SEEN},1,"demand\n', LATER, '"\n'), SEEN, id="inside-a-quoted-cell"),
+    # csv stops at these lines, whose own date was seen, so nothing after them counts
+    pytest.param((f"L1\r,P1,{SEEN},1,demand\n", LATER), SEEN, id="after-a-bare-cr"),
+    pytest.param((f"L1,P1,{SEEN},1,{'x' * 131_073}\n", LATER), SEEN, id="after-an-over-long-cell"),
+    pytest.param((f"L1,P1,{SEEN},1,dem".encode() + b"\xff\n", LATER), SEEN, id="after-not-utf8"),
+])
+def test_default_as_of_date_ignores_only_what_csv_does(lines, last):
+    as_of = _run(_with(*lines), full_checks=False, as_of=None)[5]
+    assert as_of == date.fromisoformat(last) + timedelta(days=1)

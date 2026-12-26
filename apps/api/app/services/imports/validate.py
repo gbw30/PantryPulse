@@ -237,6 +237,7 @@ class Validator:
             if name not in files:
                 continue
             stream = files[name]
+            seen: set[bytes] = set()
             for cells in self._records(name, stream, quiet=True):
                 raw = cells[1].get("date", "")
                 if ISO_DATE.fullmatch(raw):
@@ -245,8 +246,21 @@ class Validator:
                     except ValueError:
                         continue
                     last = day if last is None or day > last else last
+                    seen.add(raw.encode())
+                    self._skim_dates(seen, list(cells[1]).index("date"))
             stream.seek(0)
         return None if last is None else last + timedelta(days=1)
+
+    def _skim_dates(self, seen: set[bytes], column: int) -> None:
+        """Pass over the next lines whose date was seen before: they can't move the last date.
+        Lines that csv might not split at each comma, or might stop at, go to `_records`."""
+        for item in self._source:
+            raw = item[1]
+            if (b'"' in raw or not raw.isascii() or raw.find(b"\r", 0, -2) >= 0
+                    or len(raw) > 10_000  # far below the csv module's field size limit
+                    or seen.isdisjoint(raw.split(b",", column + 1)[column:column + 1])):
+                self._held = item
+                break
 
     def _records(self, name: TemplateName, stream: BinaryIO, quiet: bool = False
                  ) -> Iterator[tuple[int, dict[str, str]]]:
