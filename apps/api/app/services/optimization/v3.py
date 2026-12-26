@@ -96,32 +96,61 @@ class Candidate:
         return transfer_id(*self.key)
 
 
-def candidates(s: ORInputV3, product_id: str, routes=None, k=None) -> tuple[Candidate, ...]:
+PRODUCT_ROWS = ("batches", "demand", "donations", "inbound", "reserves")
+
+
+def by_product(s: ORInputV3, products) -> dict[str, ORInputV3]:
+    """Each product's own slice of the scenario (verify.only_product), all cut in one pass.
+
+    Rows keep their order, so a rule that reads one product's rows answers the same on its slice.
+    """
+    info = {p.id: p for p in s.products}
+    rows = {p: {f: [] for f in PRODUCT_ROWS} for p in products}
+    for f in PRODUCT_ROWS:
+        for r in getattr(s, f):
+            if r.product_id in rows:
+                rows[r.product_id][f].append(r)
+    return {
+        p: s.model_copy(
+            update={"products": (info[p],), **{f: tuple(v) for f, v in mine.items()}}
+        )
+        for p, mine in rows.items()
+    }
+
+
+def candidates(
+    s: ORInputV3, product_id: str, routes=None, k=None, batches=None
+) -> tuple[Candidate, ...]:
     """Frozen loading order per sender: longest travel first, then destination id (OR-DEC-004).
 
     Only routes from a sender holding eligible stock count, and each receiver keeps its k nearest
     such senders (candidates.k_nearest; default K_NEAREST). Packing and the verifier use the same
     candidate set, so a plan on any other route is rejected as ROUTE_NOT_ALLOWED.
+    routes and batches narrow what is read: every route into a receiver, every product batch.
     """
     from app.services.optimization.candidates import k_nearest
 
     first = s.first_planning_date
     held = defaultdict(list)
-    for b in s.batches:
+    for b in s.batches if batches is None else batches:
         if b.product_id == product_id:
             held[b.location_id].append(b)
-    found = {}
+    found, loads = {}, {}
     roles = {loc.id: loc.role for loc in s.locations}
     for r in s.routes if routes is None else routes:
         if not route_allowed(s, r, roles):
             continue
-        arrival = first + timedelta(days=r.travel_days)
-        lots = sorted(
-            (b for b in held[r.from_location_id] if eligible(b, arrival)),
-            key=lambda b: fefo_key(b.expiry_date, first, b.id),
-        )
+        load = (r.from_location_id, r.travel_days)  # same sender and arrival: same lots
+        if load not in loads:
+            arrival = first + timedelta(days=r.travel_days)
+            lots = sorted(
+                (b for b in held[r.from_location_id] if eligible(b, arrival)),
+                key=lambda b: fefo_key(b.expiry_date, first, b.id),
+            )
+            loads[load] = arrival, tuple(lots)
+        arrival, lots = loads[load]
         if lots:
-            found[id(r)] = Candidate(product_id, r, arrival, tuple(lots))
+            found[id(r)] = Candidate(product_id, r, arrival, lots)
     kept = k_nearest([c.route for c in found.values()], K_NEAREST if k is None else k)
     return tuple(
         sorted(
@@ -147,9 +176,19 @@ def pack(s: ORInputV3, quantities: Mapping[RouteKey, int]) -> tuple[Packed, ...]
     if any(q < 0 for q in wanted.values()):
         raise ValueError("NEGATIVE_QUANTITY")
     left = {b.id: b.quantity for b in s.batches}
+    held, into = defaultdict(list), defaultdict(list)
+    for b in s.batches:
+        held[b.product_id].append(b)
+    for r in s.routes:
+        into[r.to_location_id].append(r)
+    receivers = defaultdict(set)
+    for p, _, to in wanted:
+        receivers[p].add(to)
     packed, seen = [], set()
-    for product_id in sorted({k[0] for k in wanted}):
-        for c in candidates(s, product_id):
+    for product_id in sorted(receivers):
+        # The k-nearest cut is per receiver, so routes into other receivers never matter here.
+        routes = [r for to in sorted(receivers[product_id]) for r in into[to]]
+        for c in candidates(s, product_id, routes, batches=held[product_id]):
             if c.key not in wanted:
                 continue
             seen.add(c.key)

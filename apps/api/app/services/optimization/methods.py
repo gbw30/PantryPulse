@@ -22,7 +22,7 @@ from app.schemas.v1_planning import (
     SolverRun,
     require_methods_for_mode,
 )
-from app.services.optimization.decompose import at_risk, protected_senders, split
+from app.services.optimization.decompose import at_risk, protected_senders, solve_each, split
 from app.services.optimization.pantry import (
     SINGLETON_LABEL,
     coverage_gap,
@@ -36,14 +36,15 @@ from app.services.optimization.retail import SEED, WORKERS, ProductOutcome, solv
 from app.services.optimization.v3 import (
     PER_PRODUCT_LABEL,
     STARVED_LABEL,
+    by_product,
     candidates,
     money,
     pack,
 )
 from app.services.optimization.verify import verify_plan
 
-# shortcut: fixed per-product search cap from spike S1 (5 s), solved serially within the method
-# deadline; add a process pool if a measured network needs more than METHOD_SEARCH_S.
+# shortcut: fixed per-product search cap from spike S1 (5 s) in wall time, so a crowded machine
+# leaves a solve less search; raise it if a measured network reports FEASIBLE products.
 PER_PRODUCT_SEARCH_S = 5.0
 METHOD_SEARCH_S = 300.0  # solver search ceiling per method (CLAUDE.md: 300 s search / 330 s method)
 OPTIMIZING = ("CLASSICAL_GP", "EGP_PI_INSPIRED", "RETAIL_OPTIMIZED")
@@ -122,27 +123,29 @@ def _optimized(s, method, measure, baseline, search_seconds, deadline) -> Method
         undefined = {p.id for p in s.products if len(goals(s, p.id, ix)) < 2}
     at_risk_all = at_risk(s, baseline)
     risky = at_risk_all - undefined
-    cands = {p: candidates(s, p) for p in at_risk_all}
+    subs = by_product(s, at_risk_all)
+    cands = {p: candidates(subs[p], p) for p in at_risk_all}
     # One feasible region: every method splits over every at-risk product; EGP only skips solving
     # the singleton ones, and their shares stay unused.
     parts = split(s, baseline, at_risk_all, measure, cands)
-    outcomes, late = {}, []
-    by_product = defaultdict(list)
+    rows_of = defaultdict(list)
     for d in baseline:
-        by_product[d.product_id].append(d)
-    for p in sorted(risky - parts.starved):
+        rows_of[d.product_id].append(d)
+
+    def solve_one(p) -> ProductOutcome | None:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            outcomes[p] = ProductOutcome(p, "UNKNOWN", {}, None, None)
-            late.append(p)
-            continue
-        rows = by_product[p]
-        protected = protected_senders(s, rows, p)
-        args = (s, p, cands[p], parts.shares[p], rows, protected, min(search_seconds, remaining))
+            return None
+        sp, rows = subs[p], rows_of[p]
+        protected = protected_senders(sp, rows, p)
+        args = (sp, p, cands[p], parts.shares[p], rows, protected, min(search_seconds, remaining))
         if method == "RETAIL_OPTIMIZED":
-            outcomes[p] = solve_retail_product(*args)
-        else:
-            outcomes[p] = solve_pantry_product(*args, method=method, ix=ix)
+            return solve_retail_product(*args)
+        return solve_pantry_product(*args, method=method, ix=ix)
+
+    solved = solve_each(solve_one, risky - parts.starved)
+    late = [p for p, o in solved.items() if o is None]
+    outcomes = {p: o or ProductOutcome(p, "UNKNOWN", {}, None, None) for p, o in solved.items()}
     products = []
     for p in s.products:
         if p.id in undefined and p.id in at_risk_all:
