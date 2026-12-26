@@ -236,6 +236,14 @@ async function showStep(page: Page, width: number, n: number) {
   await expect(step(page, n)).toBeVisible();
 }
 
+/** Waits for a job state by moving the page's clock past each 2.5 s poll. Call page.clock.install() before the page loads. */
+async function expectJobState(page: Page, state: string) {
+  await expect(async () => {
+    await page.clock.fastForward(2500);
+    await expect(page.locator("[data-job-state]")).toHaveAttribute("data-job-state", state, { timeout: 250 });
+  }).toPass({ timeout: 15_000 });
+}
+
 async function expectComparisonResults(page: Page) {
   const results = page.getByRole("region", { name: "Scenario results" });
   await expect(results.getByText("Classical GP").first()).toBeVisible();
@@ -272,6 +280,7 @@ for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]]) {
   test(`presenter freezes and compares once, the job resolves and survives reload at ${width}x${height}`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     const calls = await mockApi(page);
+    await page.clock.install();
     const errors = await open(page, width, height);
     await showStep(page, width, 1);
     await expect(step(page, 1)).toContainText("Shelf-stable meals");
@@ -313,7 +322,7 @@ for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]]) {
     const status = page.locator("[data-job-state]");
     await expect(status).toHaveAttribute("data-job-state", /QUEUED|RUNNING/);
     await expect(page.getByRole("region", { name: "Scenario results" }).getByText(/No verified comparison/)).toBeVisible();
-    await expect(status).toHaveAttribute("data-job-state", "SUCCEEDED", { timeout: 15_000 });
+    await expectJobState(page, "SUCCEEDED");
     expect(new URL(page.url()).searchParams.get("job")).toBe(JOB);
     await expectComparisonResults(page);
     await expectNoSeriousA11yViolations(page, testInfo, `results ${width}x${height}`);
@@ -365,13 +374,14 @@ test("a failed job shows Retry and keeps the previous verified result with its t
     comparisons: { [OLD_JOB]: comparison(OLD_JOB, { recorded: "2026-11-01T09:30:00Z" }) },
     jobStates: { [JOB]: [{ state: "RUNNING" }, { state: "FAILED", reason: "WORKER_CRASHED" }] },
   });
+  await page.clock.install();
   await open(page, 1440, 900, `?comparison=${OLD_JOB}`);
   await expect(page.getByRole("table", { name: /Goals by site and product/ })).toBeVisible();
   await step(page, 2).getByRole("radio", { name: /Hub and pantry-to-pantry/ }).check();
   await page.getByRole("button", { name: "Create frozen scenario" }).click();
   await page.getByRole("button", { name: "Compare methods" }).click();
   const status = page.locator("[data-job-state]");
-  await expect(status).toHaveAttribute("data-job-state", "FAILED", { timeout: 15_000 });
+  await expectJobState(page, "FAILED");
   await expect(status).toContainText("WORKER_CRASHED");
   await expect(page.getByText(/Showing the previous verified result saved/)).toBeVisible();
   await expect(page.getByRole("table", { name: /Goals by site and product/ })).toBeVisible();
