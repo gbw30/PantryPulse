@@ -44,7 +44,8 @@ from app.services.optimization.v3 import (
 from app.services.optimization.verify import verify_plan
 
 # shortcut: fixed per-product search cap from spike S1 (5 s) in wall time, so a crowded machine
-# leaves a solve less search; raise it if a measured network reports FEASIBLE products.
+# leaves a solve less search, and capped products are solved one at a time; raise it if a
+# measured network reports FEASIBLE products.
 PER_PRODUCT_SEARCH_S = 5.0
 METHOD_SEARCH_S = 300.0  # solver search ceiling per method (CLAUDE.md: 300 s search / 330 s method)
 OPTIMIZING = ("CLASSICAL_GP", "EGP_PI_INSPIRED", "RETAIL_OPTIMIZED")
@@ -143,7 +144,17 @@ def _optimized(s, method, measure, baseline, search_seconds, deadline) -> Method
             return solve_retail_product(*args)
         return solve_pantry_product(*args, method=method, ix=ix)
 
-    solved = solve_each(solve_one, risky - parts.starved)
+    def alone(p, pooled: ProductOutcome | None) -> ProductOutcome | None:
+        """The cap is wall time, so a solve that shares the machine gets less search into it: a
+        capped product is solved again by itself, as in a serial run. The better plan stays."""
+        if pooled is None or pooled.native_status not in ("FEASIBLE", "UNKNOWN"):
+            return pooled
+        again = solve_one(p)
+        if again is None or again.primary is None:
+            return pooled
+        return again if pooled.primary is None or again.primary <= pooled.primary else pooled
+
+    solved = solve_each(solve_one, risky - parts.starved, alone)
     late = [p for p, o in solved.items() if o is None]
     outcomes = {p: o or ProductOutcome(p, "UNKNOWN", {}, None, None) for p, o in solved.items()}
     products = []

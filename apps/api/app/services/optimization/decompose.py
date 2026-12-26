@@ -21,7 +21,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
 from math import lcm
-from multiprocessing import get_context
+from multiprocessing import active_children, get_context
 
 from app.services.optimization.product_model import _unit_cost, one_unit_protected
 from app.services.optimization.v3 import (
@@ -39,17 +39,27 @@ MIN_PARALLEL = 24  # with fewer products the forks cost more than they save
 _work = None  # set in each forked process only: solve_each's callable (closures don't pickle)
 
 
-def solve_each(work, products) -> dict:
+def solve_each(work, products, recheck=None) -> dict:
     """{product: work(product)}, in product order. After split the products are independent, so a
     large network runs in forked processes that read the parent's scenario in place. Every solve
-    keeps its own seed, single worker and cap, so the plan doesn't depend on the process count."""
+    keeps its own seed, single worker and cap, so one that finishes gives the same plan at any
+    process count. recheck(product, found) may replace a pooled result: it runs here, one product
+    at a time, once the processes are gone."""
     products = sorted(products)
     cpus = len(os.sched_getaffinity(0)) if sys.platform == "linux" else 1
     size = min(PROCESSES, cpus)
     if size < 2 or len(products) < MIN_PARALLEL:
         return {p: work(p) for p in products}
-    with ProcessPoolExecutor(size, get_context("fork"), _adopt, (work, os.getpid())) as pool:
-        return dict(zip(products, pool.map(_run, products), strict=True))
+    try:
+        with ProcessPoolExecutor(size, get_context("fork"), _adopt, (work, os.getpid())) as pool:
+            found = dict(zip(products, pool.map(_run, products), strict=True))
+    except BaseException:
+        # A fork that fails while the pool starts leaves the earlier ones, and exit waits for them.
+        for child in active_children():
+            child.kill()
+            child.join()
+        raise
+    return {p: recheck(p, o) for p, o in found.items()} if recheck else found
 
 
 def _adopt(work, parent) -> None:
