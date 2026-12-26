@@ -17,7 +17,14 @@ from fractions import Fraction
 from math import lcm
 
 from app.services.optimization.product_model import _unit_cost, one_unit_protected
-from app.services.optimization.v3 import HUB_ROLES, Candidate, Shares, dates, window_days
+from app.services.optimization.v3 import (
+    HUB_ROLES,
+    Candidate,
+    Shares,
+    by_product,
+    dates,
+    window_days,
+)
 
 
 def floor_shares(cap: int, weights) -> dict:
@@ -146,9 +153,10 @@ def split(s, baseline, products, measure, cands: dict[str, tuple[Candidate, ...]
     handling = defaultdict(int)  # baseline stock in handling units, every product
     for d in baseline:
         handling[d.location_id, d.day] += d.on_hand * info[d.product_id].handling_units_per_unit
-    by_product = defaultdict(list)
+    rows = defaultdict(list)
     for d in baseline:
-        by_product[d.product_id].append(d)
+        rows[d.product_id].append(d)
+    subs = by_product(s, products)
     window = days[: window_days(s)]
     shares, starved = {}, set()
     for p in sorted(products):
@@ -177,13 +185,13 @@ def split(s, baseline, products, measure, cands: dict[str, tuple[Candidate, ...]
             share(s.global_handling, p),
             None if budget is None else Fraction(budget),
         )
-        senders = protected_senders(s, by_product[p], p)
+        senders = protected_senders(subs[p], rows[p], p)
         usable = [  # a protected sender to a receiver with need (the localized split's users)
             c
             for c in cands[p]
             if c.route.from_location_id in senders and local.get((p, c.route.to_location_id), 0) > 0
         ]
-        short = {(d.location_id, d.day) for d in by_product[p] if d.unmet > 0}
+        short = {(d.location_id, d.day) for d in rows[p] if d.unmet > 0}
 
         def fits(c, sh=shares[p], h=h, short=short):
             frm, to = c.route.from_location_id, c.route.to_location_id
@@ -211,7 +219,7 @@ def split(s, baseline, products, measure, cands: dict[str, tuple[Candidate, ...]
         elif fitting:
             # F2: room only on routes BD-49 forbids (the model's own check) moves nothing. If no
             # route at all can send, capacity is not the reason, so the product stays unstarved.
-            sends = one_unit_protected(s, p)
+            sends = one_unit_protected(subs[p], p)
             if not any(sends(c) for c in fitting) and any(sends(c) for c in usable):
                 starved.add(p)
     return Split(shares, frozenset(starved))

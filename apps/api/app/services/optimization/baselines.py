@@ -24,8 +24,14 @@ from datetime import date, timedelta
 
 from app.services.optimization.decompose import at_risk, protected_senders, split
 from app.services.optimization.kernel import KernelLot, project_kernel
-from app.services.optimization.v3 import RECEIVER_ROLES, candidates, dates, window_days
-from app.services.optimization.verify import only_product, product_violations
+from app.services.optimization.v3 import (
+    RECEIVER_ROLES,
+    by_product,
+    candidates,
+    dates,
+    window_days,
+)
+from app.services.optimization.verify import product_violations
 
 
 @dataclass(frozen=True)
@@ -38,25 +44,25 @@ class HeuristicPlan:
 
 def heuristic(s, method, measure, baseline, deadline=math.inf) -> HeuristicPlan:
     risky = at_risk(s, baseline)
-    cands = {p: candidates(s, p) for p in risky}
+    subs = by_product(s, risky)  # every rule and probe below reads one product only
+    cands = {p: candidates(subs[p], p) for p in risky}
     parts = split(s, baseline, risky, measure, cands)
     quantities = {}
-    by_product = defaultdict(list)
+    rows_of = defaultdict(list)
     for d in baseline:
-        by_product[d.product_id].append(d)
+        rows_of[d.product_id].append(d)
     late = []
     for p in sorted(risky - parts.starved):
         if time.monotonic() >= deadline:
             late.append(p)
             continue
-        sp = only_product(s, p)  # every probe below touches this product only
-        rows = by_product[p]
-        senders = protected_senders(s, rows, p)
+        sp, rows = subs[p], rows_of[p]
+        senders = protected_senders(sp, rows, p)
         usable = [c for c in cands[p] if c.route.from_location_id in senders]
         plan: dict = {}
         requests = deficits(s, rows)
         if method == "EQUAL_SHARE":
-            supply = sum(surplus(s, p, loc) for loc in {c.route.from_location_id for c in usable})
+            supply = sum(surplus(sp, p, loc) for loc in {c.route.from_location_id for c in usable})
             requests = equal_targets(requests, supply)
         for loc, wanted in requests:
             for c in sources(method, [c for c in usable if c.route.to_location_id == loc]):

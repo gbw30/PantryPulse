@@ -36,6 +36,7 @@ from app.services.optimization.retail import SEED, WORKERS, ProductOutcome, solv
 from app.services.optimization.v3 import (
     PER_PRODUCT_LABEL,
     STARVED_LABEL,
+    by_product,
     candidates,
     money,
     pack,
@@ -122,23 +123,24 @@ def _optimized(s, method, measure, baseline, search_seconds, deadline) -> Method
         undefined = {p.id for p in s.products if len(goals(s, p.id, ix)) < 2}
     at_risk_all = at_risk(s, baseline)
     risky = at_risk_all - undefined
-    cands = {p: candidates(s, p) for p in at_risk_all}
+    subs = by_product(s, at_risk_all)
+    cands = {p: candidates(subs[p], p) for p in at_risk_all}
     # One feasible region: every method splits over every at-risk product; EGP only skips solving
     # the singleton ones, and their shares stay unused.
     parts = split(s, baseline, at_risk_all, measure, cands)
     outcomes, late = {}, []
-    by_product = defaultdict(list)
+    rows_of = defaultdict(list)
     for d in baseline:
-        by_product[d.product_id].append(d)
+        rows_of[d.product_id].append(d)
     for p in sorted(risky - parts.starved):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             outcomes[p] = ProductOutcome(p, "UNKNOWN", {}, None, None)
             late.append(p)
             continue
-        rows = by_product[p]
-        protected = protected_senders(s, rows, p)
-        args = (s, p, cands[p], parts.shares[p], rows, protected, min(search_seconds, remaining))
+        sp, rows = subs[p], rows_of[p]
+        protected = protected_senders(sp, rows, p)
+        args = (sp, p, cands[p], parts.shares[p], rows, protected, min(search_seconds, remaining))
         if method == "RETAIL_OPTIMIZED":
             outcomes[p] = solve_retail_product(*args)
         else:
