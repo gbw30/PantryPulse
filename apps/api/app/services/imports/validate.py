@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, NamedTuple
 
 from app.schemas.v1_envelope import V1_ENVELOPE, Envelope
 from app.schemas.v1_imports import ErrorCode, ImportSettings, RowError, ValidationReport
@@ -88,8 +88,7 @@ class ParsedBatch:
     received_date: date | None
 
 
-@dataclass(frozen=True, slots=True)
-class HistoryRow:
+class HistoryRow(NamedTuple):  # one per row, and cheaper to build than a frozen dataclass
     """One demand_history or donation_history row; quantity None = unknown, never zero."""
 
     line: int
