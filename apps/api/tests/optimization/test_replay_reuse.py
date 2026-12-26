@@ -195,3 +195,37 @@ def test_probe_verdict_never_comes_from_another_scenario(mode):
             ) == found
             seen.add(found)
     assert len(seen) > 1
+
+
+def drawn(draw, *args):
+    try:
+        return [(p.transfer.id, p.transfer.arrival_date, p.splits) for p in draw(*args)]
+    except ValueError as exc:
+        return str(exc)
+
+
+def test_probe_draw_equals_pack():
+    """The probe draws a plan itself; splits and refusals must be v3.pack's, also when a plan uses
+    more senders into one receiver than the k nearest."""
+    s = network("retail")
+    outcomes = set()
+    for product in s.products:
+        lanes = verify._product_rows(s, product.id).lanes
+        routes = [(product.id, r.from_location_id, r.to_location_id) for r in s.routes]
+        dense = [r.model_copy(update={"from_location_id": a.id, "to_location_id": b.id})
+                 for r in s.routes[:1] for a in s.locations for b in s.locations[-2:] if a != b]
+        crowded = s.model_copy(update={"routes": tuple(dense)})
+        crowded_lanes = verify._product_rows(crowded, product.id).lanes
+        for units in (1, 5, 400, -1):
+            for scenario, known, keys in (
+                (s, lanes, routes[:1]), (s, lanes, routes[::9]), (s, lanes, routes),
+                (crowded, crowded_lanes, list(crowded_lanes)),
+            ):
+                wanted = dict.fromkeys(keys, units)
+                # as the probe always packed: only the plan's own routes compete for the k nearest
+                own = tuple(r for r in scenario.routes
+                            if (product.id, r.from_location_id, r.to_location_id) in wanted)
+                expected = drawn(pack, scenario.model_copy(update={"routes": own}), wanted)
+                assert drawn(verify._draw, known, wanted) == expected, (product.id, units)
+                outcomes.add(expected if isinstance(expected, str) else "PACKED")
+    assert outcomes == {"PACKED", "NEGATIVE_QUANTITY", "SOURCE_OVERDRAWN", "ROUTE_NOT_ALLOWED"}
