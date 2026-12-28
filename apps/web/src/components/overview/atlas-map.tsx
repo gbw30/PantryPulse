@@ -56,6 +56,8 @@ const PADDING_PX = 24;
 // The 2×2 control block (two 32 px buttons, gaps and inset) on the right: sites are fitted left of it, so none sits under it.
 const CONTROLS_PX = 80;
 const PAN_PX = 60;
+// Opaque in both themes (the outline variant is see-through in dark), so no city name shows through a control.
+const MAP_CONTROL = "bg-pp-surface hover:bg-accent dark:bg-pp-surface dark:hover:bg-accent";
 const ZOOM_STEP = 1.5;
 const MIN_K = 0.5;
 const MAX_K = 64;
@@ -82,7 +84,8 @@ export const routeLabel = (route: MapRoute) =>
   route.method === "straight_line_estimate" && route.road_miles !== null ? `≈ ${distance(route)}` : distance(route);
 /** The routes list's words: the estimate is named as `route-list.tsx` names it. */
 export const routeText = (route: MapRoute) => `${distance(route)}${route.method === "straight_line_estimate" ? `, ${routeMethodLabel(route)}` : ""}`;
-const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, gap: 4 }; // 11 px text, measured generously so a box never undercounts
+// 11 px text, measured generously so a box never undercounts; `line` keeps other lines a stroke clear; `arrow` boxes an arrowhead.
+const ROUTE_LABEL_PX = { char: 6.5, pad: 6, height: 14, line: 2, arrow: 10 };
 const sameTrip = (a: MapRoute, b: MapRoute) => a.method === b.method && a.travel_days === b.travel_days
   && (a.road_miles === null || b.road_miles === null ? a.road_miles === b.road_miles : Number(a.road_miles) === Number(b.road_miles));
 /** One entry per line to draw: a route, or both directions of a site pair when their method, miles and days match. */
@@ -105,30 +108,45 @@ type Point = { x: number; y: number };
 /** `route` is the first direction; `both` holds the way back too when the pair is drawn as one two-way line. */
 type DrawnRoute = { key: string; route: MapRoute; both: MapRoute[]; from: Point; to: Point; mid: Point; strong: boolean; label: (Point & { box: Box }) | null };
 
+/** Does the segment a→b enter the box? (Liang–Barsky clipping.) */
+function crossesBox(a: Point, b: Point, box: Box): boolean {
+  let lo = 0, hi = 1;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  for (const [p, q] of [[-dx, a.x - box.left], [dx, box.right - a.x], [-dy, a.y - box.top], [dy, box.bottom - a.y]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) lo = Math.max(lo, r); else hi = Math.min(hi, r);
+    if (lo > hi) return false;
+  }
+  return true;
+}
+const around = (p: Point, w: number, h: number): Box => ({ left: p.x - w / 2, top: p.y - h / 2, right: p.x + w / 2, bottom: p.y + h / 2 });
+
 /**
- * Places each route's label beside its line (either side, at the middle or a third of the way, then pushed out by up to a
- * marker's size), skipping a spot that
- * would cover a marker, another label or the control block, or leave the view. A label that fits nowhere is left out;
- * the route list for screen readers still names it.
+ * Places each route's label on its own line (the line runs under the label's halo), so a label never reads as a
+ * neighbour's (W5A-11). It tries points along the line from the picked end (else the supplying end), favouring the half
+ * away from that crowded shared end, and skips a spot that would touch another route's line, a marker, a one-way
+ * arrowhead, another label or the control block, or leave the view. A label that fits nowhere is left out; the route
+ * list for screen readers still names it. The way back of the same pair shares the segment, so it is no obstacle.
  */
-function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], size: { width: number; height: number }): DrawnRoute[] {
-  const taken: Box[] = [...markers, { left: size.width - CONTROLS_PX, top: 0, right: size.width, bottom: 120 }];
+function placeRouteLabels(routes: Omit<DrawnRoute, "label">[], markers: Box[], size: { width: number; height: number }, selectedId: string | null): DrawnRoute[] {
+  const arrows = routes.filter((r) => r.both.length === 1).map((r) => around(r.mid, ROUTE_LABEL_PX.arrow, ROUTE_LABEL_PX.arrow));
+  const taken: Box[] = [...markers, ...arrows, { left: size.width - CONTROLS_PX, top: 0, right: size.width, bottom: 120 }];
   return routes.map((r) => {
-    const text = routeLabel(r.route);
-    const w = text.length * ROUTE_LABEL_PX.char + ROUTE_LABEL_PX.pad;
-    const h = ROUTE_LABEL_PX.height;
-    const dx = r.to.x - r.from.x, dy = r.to.y - r.from.y, len = Math.hypot(dx, dy) || 1;
-    const [nx, ny] = [-dy / len, dx / len]; // unit normal
-    const off = (Math.abs(nx) * w) / 2 + (Math.abs(ny) * h) / 2 + ROUTE_LABEL_PX.gap; // clears the line by the box's extent
-    // Nearest spot first; a short line between two markers needs its label pushed clear of them.
-    for (const push of [0, MARKER_PX / 2, MARKER_PX]) for (const along of [0.5, 0.35, 0.65]) {
-      for (const side of [1, -1]) {
-        const x = r.from.x + dx * along + nx * (off + push) * side, y = r.from.y + dy * along + ny * (off + push) * side;
-        const box = { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
-        if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height || taken.some((b) => hits(box, b))) continue;
-        taken.push(box);
-        return { ...r, label: { x, y, box } };
-      }
+    // Only the picked site's routes are labelled: the whole network's labels would tangle (W5A-11 S3).
+    if (!r.strong) return { ...r, label: null };
+    const w = routeLabel(r.route).length * ROUTE_LABEL_PX.char + ROUTE_LABEL_PX.pad;
+    const back = `${r.route.to_location_id}→${r.route.from_location_id}`;
+    const others = routes.filter((o) => o.key !== r.key && o.key !== back);
+    const [near, far] = r.route.to_location_id === selectedId ? [r.to, r.from] : [r.from, r.to];
+    for (const along of [0.6, 0.75, 0.5, 0.85, 0.4]) {
+      const x = near.x + (far.x - near.x) * along, y = near.y + (far.y - near.y) * along;
+      const box = around({ x, y }, w, ROUTE_LABEL_PX.height);
+      const clear = around({ x, y }, w + 2 * ROUTE_LABEL_PX.line, ROUTE_LABEL_PX.height + 2 * ROUTE_LABEL_PX.line);
+      if (box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height || taken.some((b) => hits(box, b))
+        || others.some((o) => crossesBox(o.from, o.to, clear))) continue;
+      taken.push(box);
+      return { ...r, label: { x, y, box } };
     }
     return { ...r, label: null };
   });
@@ -193,15 +211,33 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
     return fitSites(points, { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height }, PADDING_PX);
   }, [placeKey, size]);
 
-  // Picking a site (list row, marker, Prev/Next) centres it (spec §4.1, §4.2); a site with no coordinates is not placed,
-  // so the map stays where it is (Review Focus 2). Keyed on the pick, so a resize or a re-render never re-flies.
+  // The picked site's partners on its enabled routes: the map fits them with it, and they keep full strength.
+  const partnerIds = selectedId === null ? [] : [...new Set(routes.flatMap((r) => (!r.disabled && touches(r, selectedId)
+    ? [r.from_location_id === selectedId ? r.to_location_id : r.from_location_id] : [])))].sort();
+  const pickKey = selectedId === null ? null : JSON.stringify([selectedId, ...partnerIds]);
+
+  // Picking a site (list row, marker, Prev/Next) fits it and its route partners into the first view's padded area at up
+  // to the closest zoom, or centres it when it has none (spec §4.1, §4.2, W5A-11). A site with no coordinates is not
+  // placed, so the map stays where it is (Review Focus 2). Keyed on the pick and its partners (routes can arrive after
+  // the pick), so a resize or a re-render never re-flies.
   const flownFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!fit || selectedId === flownFor.current) return;
-    flownFor.current = selectedId;
-    const site = fit.placed.find((p) => p.locationId === selectedId);
-    if (site) centreOn(site);
-  }, [selectedId, fit, centreOn]);
+    if (!fit || !size || pickKey === flownFor.current) return;
+    flownFor.current = pickKey;
+    const ids: string[] = pickKey ? JSON.parse(pickKey) : [];
+    const site = fit.placed.find((p) => p.locationId === ids[0]);
+    if (!site) return;
+    const group = fit.placed.filter((p) => ids.includes(p.locationId) && Number.isFinite(p.x) && Number.isFinite(p.y));
+    if (group.length < 2) { centreOn(site); return; }
+    const xs = group.map((p) => p.x), ys = group.map((p) => p.y);
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const area = { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height };
+    const k = Math.min((area.width - 2 * PADDING_PX) / Math.max(right - left, 1e-6), (area.height - 2 * PADDING_PX) / Math.max(bottom - top, 1e-6));
+    flyTo({ x: (left + right) / 2, y: (top + bottom) / 2 }, Math.min(k, MAX_K), { x: area.width / 2, y: area.height / 2 });
+  }, [pickKey, fit, size, centreOn, flyTo]);
+
+  // Turning "All supply routes" on shows the whole network again.
+  useEffect(() => { if (showAllRoutes) fitAll(); }, [showAllRoutes, fitAll]);
 
   const paths = useMemo(() => {
     if (!fit || !size || !basemap || basemap === "error") return null;
@@ -220,7 +256,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
 
   const byId = new Map(sites.map((s) => [s.locationId, s]));
   // With a site picked, the markers off its enabled routes fade (opacity only; shape and text stay).
-  const fullStrength = new Set(selectedId === null ? [] : [selectedId, ...routes.flatMap((r) => (!r.disabled && touches(r, selectedId) ? [r.from_location_id, r.to_location_id] : []))]);
+  const fullStrength = new Set(selectedId === null ? [] : [selectedId, ...partnerIds]);
   const unplaced = sites.length - located.length;
   const screen = (c: Cluster) => ({ x: c.x + t.x, y: c.y + t.y });
   const markerBoxes: Box[] = clusters.map((c) => {
@@ -242,7 +278,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
       const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
       return [{ key: `${route.from_location_id}→${route.to_location_id}`, route, both, from, to, mid, strong: touches(route, selectedId) }];
     }).sort((a, b) => Number(b.strong) - Number(a.strong)), // the selected site's labels claim their places first
-    markerBoxes, size,
+    markerBoxes, size, selectedId,
   ) : [];
   const cities = fit && size && basemap && basemap !== "error"
     ? cityLabels(basemap.cities, (city) => {
@@ -282,13 +318,13 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
       {/* The Layers menu takes its own Escape (preventDefault), so an open site panel stays open (W5A-06). */}
       <div className="absolute top-2 right-2 z-20 grid grid-cols-2 gap-1"
         onKeyDown={(event) => { if (event.key === "Escape" && layersOpen) { event.preventDefault(); setLayersOpen(false); layersButton.current?.focus(); } }}>
-        <Button variant="outline" size="icon-sm" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(ZOOM_STEP)}><Plus aria-hidden="true" /></Button>
-        <Button variant="outline" size="icon-sm" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus aria-hidden="true" /></Button>
-        <Button variant="outline" size="icon-sm" aria-label="Fit all" title="Fit all" onClick={fitAll}><Scan aria-hidden="true" /></Button>
-        <Button ref={layersButton} variant="outline" size="icon-sm" aria-label="Layers" title="Layers" aria-expanded={layersOpen} aria-controls={layersId} onClick={() => setLayersOpen((o) => !o)}><Layers aria-hidden="true" /></Button>
+        <Button variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(ZOOM_STEP)}><Plus aria-hidden="true" /></Button>
+        <Button variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}><Minus aria-hidden="true" /></Button>
+        <Button variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Fit all" title="Fit all" onClick={fitAll}><Scan aria-hidden="true" /></Button>
+        <Button ref={layersButton} variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Layers" title="Layers" aria-expanded={layersOpen} aria-controls={layersId} onClick={() => setLayersOpen((o) => !o)}><Layers aria-hidden="true" /></Button>
         {/* WCAG 2.2.2: the moving flow can be stopped here; remembered per browser. */}
         {animateRoutes && (
-          <Button variant="outline" size="icon-sm" aria-label="Pause link animation" title={flowPaused ? "Link animation paused" : "Pause link animation"}
+          <Button variant="outline" size="icon-sm" className={MAP_CONTROL} aria-label="Pause link animation" title={flowPaused ? "Link animation paused" : "Pause link animation"}
             aria-pressed={flowPaused} onClick={() => setFlowPaused(!flowPaused)}>{flowPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}</Button>
         )}
         {layersOpen && (
@@ -350,8 +386,12 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
                 ))}
                 <g fontSize="11" textAnchor="middle" dominantBaseline="central" className="tabular-nums">
                   {drawnRoutes.map(({ key, route, label: spot, strong }) => spot && (
-                    <text key={key} data-route-label={key} x={spot.x} y={spot.y} fill={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} fontWeight={strong ? 600 : 400}
-                      stroke="var(--pp-canvas)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{routeLabel(route)}</text>
+                    <g key={key}>
+                      {/* The halo: the line runs under the label, never through its text. */}
+                      <rect x={spot.box.left} y={spot.box.top} width={spot.box.right - spot.box.left} height={spot.box.bottom - spot.box.top} rx={3} fill="var(--pp-canvas)" />
+                      <text data-route-label={key} x={spot.x} y={spot.y} fill={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} fontWeight={strong ? 600 : 400}
+                        stroke="var(--pp-canvas)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{routeLabel(route)}</text>
+                    </g>
                   ))}
                 </g>
               </g>

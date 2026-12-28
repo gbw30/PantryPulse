@@ -42,20 +42,20 @@ const flowRunning = (page: Page) => page.evaluate((flow) => document.getAnimatio
 const looping = (page: Page) => page.evaluate(() => document.getAnimations()
   .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity).length);
 
-async function open(page: Page, { reducedMotion = "no-preference" as "reduce" | "no-preference", routeList = routes } = {}) {
+async function open(page: Page, { reducedMotion = "no-preference" as "reduce" | "no-preference", routeList = routes, places = locations, viewport = { width: 1440, height: 900 }, ready = marker("P-07") as string | RegExp } = {}) {
   const calls = await mockV1(page, {
     "GET networks": { body: { networks: [network] } },
     ...publishedRun(network, ranking.forecast_run_id),
     [`GET networks/${network.id}/danger`]: { body: ranking },
-    [`GET networks/${network.id}/locations`]: { body: locations },
+    [`GET networks/${network.id}/locations`]: { body: places },
     [`GET networks/${network.id}/routes`]: { body: routeList },
     "GET settings": { body: example("LocalSettings") },
   });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize(viewport);
   await page.emulateMedia({ reducedMotion });
   await page.goto("/overview");
   const map = page.getByRole("region", { name: `Map of ${network.name}` });
-  await expect(map.getByRole("button", { name: marker("P-07") })).toBeVisible();
+  await expect(map.getByRole("button", { name: ready })).toBeVisible();
   return { map, calls };
 }
 
@@ -75,7 +75,8 @@ test("@V1-A20 no route is drawn until a site is picked; then only its enabled ro
   expect(await drawn(map)).toEqual(["H-1→P-20"]);
   await expect(map.locator('[data-route-label="H-1→P-20"]')).toHaveText("2 days"); // no road miles: days only
 
-  // P-07's disabled route to P-21 is not drawn.
+  // P-07's disabled route to P-21 is not drawn. The pick fits P-07 and the hub (W5A-11), so their short line grows long
+  // enough to hold its label.
   await map.getByRole("button", { name: marker("P-07") }).click();
   await expect(lines(map)).toHaveCount(1);
   expect(await drawn(map)).toEqual(["H-1→P-07"]);
@@ -109,6 +110,22 @@ test("@V1-A20 Layers → All supply routes draws every enabled route, static", a
   await expect(map.getByRole("button", { name: "Pause link animation" })).toHaveCount(0);
   await all.uncheck();
   await expect(lines(map)).toHaveCount(0);
+});
+
+test("@V1-A20 with All supply routes on, labels name only the picked site's routes, or none with no pick; the list names all", async ({ page }) => {
+  const { map } = await open(page, { routeList: { ...routes, routes: [...routes.routes, route("P-20", "P-21", "9.0", 1)] } });
+  await map.getByRole("button", { name: "Layers" }).click();
+  await map.getByRole("checkbox", { name: "All supply routes" }).check();
+  await expect(lines(map)).toHaveCount(4);
+  const listed = map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem");
+  await expect(listed).toHaveCount(4);
+  await expect(map.locator("[data-route-label]")).toHaveCount(0);
+  await map.getByRole("button", { name: marker("P-20") }).click();
+  await expect(map.locator("[data-route-label]").first()).toBeVisible();
+  const labelled = await map.locator("[data-route-label]").evaluateAll((els) => els.map((e) => e.getAttribute("data-route-label")!));
+  expect(labelled.filter((key) => !key.split("→").includes("P-20")), "labels only on P-20's routes").toEqual([]);
+  await expect(lines(map)).toHaveCount(4);
+  await expect(listed).toHaveCount(4);
 });
 
 test("@V1-A20 with the default settings no animation loops, with a site picked and every route shown", async ({ page }) => {
@@ -173,36 +190,105 @@ test("@V1-A20 under reduced motion nothing animates, even with Animate all suppl
 });
 
 test("@V1-A20 a straight-line estimate reads as approximate (≈) on the map and is named in the routes list; measured ones are not", async ({ page }) => {
+  // The short hub → P-07 line can't hold a label on it at this zoom (W5A-11), so the labels checked ride the longer lines.
   const { map } = await open(page, { routeList: { ...routes, routes: [
-    route("H-1", "P-07", "55", 2, false, "straight_line_estimate"),
-    route("H-1", "P-21", "30.5", 3, false, "google_road"),
+    route("H-1", "P-21", "55", 2, false, "straight_line_estimate"),
+    route("H-1", "P-07", "30.5", 3, false, "google_road"),
     route("H-1", "P-20", "12", 1, false, "routes_csv"),
   ] } });
   await map.getByRole("button", { name: marker("H-1") }).click();
-  await expect(map.locator('[data-route-label="H-1→P-07"]')).toHaveText("≈ 55 mi · 2 days");
-  await expect(map.locator('[data-route-label="H-1→P-21"]')).toHaveText("30.5 mi · 3 days");
+  await expect(map.locator('[data-route-label="H-1→P-21"]')).toHaveText("≈ 55 mi · 2 days");
   await expect(map.locator('[data-route-label="H-1→P-20"]')).toHaveText("12.0 mi · 1 day"); // measured: one decimal
+  for (const text of await map.locator("[data-route-label]").allTextContents()) expect(text).toMatch(/^(≈ 55 mi|\d+\.\d mi)/);
   const listed = map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem");
-  await expect(listed.filter({ hasText: "(P-07)" })).toHaveText(/: 55 mi · 2 days, straight-line estimate$/);
-  await expect(listed.filter({ hasText: "(P-21)" })).toHaveText(/: 30\.5 mi · 3 days$/);
+  await expect(listed.filter({ hasText: "(P-21)" })).toHaveText(/: 55 mi · 2 days, straight-line estimate$/);
+  await expect(listed.filter({ hasText: "(P-07)" })).toHaveText(/: 30\.5 mi · 3 days$/);
   await expect(listed.filter({ hasText: "(P-20)" })).toHaveText(/: 12\.0 mi · 1 day$/);
 });
 
 test("@V1-A20 a site pair listed in both directions draws one line and one label; no label shows more than one decimal", async ({ page }) => {
   const { map } = await open(page, { routeList: { ...routes, routes: [
-    route("H-1", "P-07", "41.222", 1, false, "straight_line_estimate"),
-    route("P-07", "H-1", "41.222", 1, false, "straight_line_estimate"),
+    route("H-1", "P-20", "41.222", 1, false, "straight_line_estimate"),
+    route("P-20", "H-1", "41.222", 1, false, "straight_line_estimate"),
     route("H-1", "P-21", "30.46", 3, false, "google_road"),
     route("P-21", "H-1", "30.46", 3, false, "google_road"),
-    route("H-1", "P-20", "12.04", 1),
-    route("P-20", "H-1", "12.04", 2), // a different travel time back: both directions stay
+    route("H-1", "P-07", "12.04", 1),
+    route("P-07", "H-1", "12.04", 2), // a different travel time back: both directions stay
   ] } });
   await map.getByRole("button", { name: marker("H-1") }).click();
-  await expect(map.locator("[data-route-label]")).toHaveCount(4);
-  expect(await drawn(map)).toEqual(["H-1→P-07", "H-1→P-20", "H-1→P-21", "P-20→H-1"]);
-  await expect(map.locator('[data-route-label="H-1→P-07"]')).toHaveText("≈ 41 mi · 1 day");
+  expect(await drawn(map)).toEqual(["H-1→P-07", "H-1→P-20", "H-1→P-21", "P-07→H-1"]);
+  // One label per merged line; the short hub ↔ P-07 line holds neither direction's label at this zoom (W5A-11).
+  expect(await map.locator("[data-route-label]").evaluateAll((els) => els.map((e) => e.getAttribute("data-route-label")).sort())).toEqual(["H-1→P-20", "H-1→P-21"]);
+  await expect(map.locator('[data-route-label="H-1→P-20"]')).toHaveText("≈ 41 mi · 1 day");
   await expect(map.locator('[data-route-label="H-1→P-21"]')).toHaveText("30.5 mi · 3 days");
   for (const text of await map.locator("[data-route-label]").allTextContents()) expect(text).not.toMatch(/\d\.\d{2}/);
   // The screen-reader list still names each direction.
   await expect(map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem")).toHaveCount(6);
 });
+
+// W5A-11 B1: a star of eight routes from one site, as High Springs has in the sample network. Two pairs of spokes run
+// 15° apart, one short and one long, which is where a label beside its line read as the neighbour's.
+const STAR = { lat: 29.8, lon: -82.6 };
+const STAR_MARKER = /^Star Pantry \(P-40\),/;
+const SPOKES: [string, number, number][] = [ // id, bearing (degrees clockwise from north), distance in degrees of latitude
+  ["P-41", 5, 0.35], ["P-42", 350, 0.75], ["P-43", 70, 0.5], ["P-44", 100, 1.1],
+  ["P-45", 150, 0.9], ["P-46", 165, 0.45], ["P-47", 210, 0.6], ["P-48", 260, 0.8],
+];
+const starPlaces: Schemas["LocationList"] = example("LocationList");
+starPlaces.locations.push({ ...pantry, location_id: "P-40", name: "Star Pantry", latitude: STAR.lat.toFixed(6), longitude: STAR.lon.toFixed(6) },
+  ...SPOKES.map(([id, bearing, d]) => {
+    const rad = (bearing * Math.PI) / 180;
+    return { ...pantry, location_id: id, name: `Spoke ${id}`, latitude: (STAR.lat + d * Math.cos(rad)).toFixed(6),
+      longitude: (STAR.lon + (d * Math.sin(rad)) / Math.cos((STAR.lat * Math.PI) / 180)).toFixed(6) };
+  }));
+const starRoutes: Schemas["RouteList"] = { ...routes, routes: SPOKES.map(([id, , d]) =>
+  route("P-40", id, (d * 69).toFixed(3), 1, false, "straight_line_estimate")) };
+
+/** Per drawn label: its centre's distance from its own line, and the other routes whose line crosses its box. */
+const labelFit = (map: Locator) => map.locator("svg:has(g[data-layer=cities])").evaluate((svg) => {
+  const ends = (el: Element) => {
+    const pts = el.getAttribute("points")!.trim().split(/\s+/).map((p) => p.split(",").map(Number));
+    return [pts[0], pts[pts.length - 1]] as [number[], number[]];
+  };
+  const lines = new Map([...svg.querySelectorAll("[data-route]")].map((el) => [el.getAttribute("data-route")!, ends(el)]));
+  const toSegment = ([px, py]: number[], [[ax, ay], [bx, by]]: [number[], number[]]) => {
+    const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  };
+  // Liang–Barsky: does the segment enter the box?
+  const crosses = ([[ax, ay], [bx, by]]: [number[], number[]], b: DOMRect) => {
+    let lo = 0, hi = 1;
+    const dx = bx - ax, dy = by - ay;
+    for (const [p, q] of [[-dx, ax - b.x], [dx, b.x + b.width - ax], [-dy, ay - b.y], [dy, b.y + b.height - ay]]) {
+      if (p === 0) { if (q < 0) return false; continue; }
+      const r = q / p;
+      if (p < 0) lo = Math.max(lo, r); else hi = Math.min(hi, r);
+      if (lo > hi) return false;
+    }
+    return true;
+  };
+  return [...svg.querySelectorAll<SVGGraphicsElement>("[data-route-label]")].map((label) => {
+    const key = label.getAttribute("data-route-label")!, box = label.getBBox();
+    const [from, to] = key.split("→");
+    return {
+      key,
+      offLine: toSegment([box.x + box.width / 2, box.y + box.height / 2], lines.get(key)!),
+      crossedBy: [...lines].filter(([k, seg]) => k !== key && k !== `${to}→${from}` && crosses(seg, box)).map(([k]) => k),
+    };
+  });
+});
+
+for (const viewport of [{ width: 1024, height: 768 }, { width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+  test(`@V1-A20 in a star of eight routes each distance label sits on its own line, crossed by no other, at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    const { map } = await open(page, { reducedMotion: "reduce", routeList: starRoutes, places: starPlaces, viewport, ready: STAR_MARKER });
+    await map.getByRole("button", { name: STAR_MARKER }).click();
+    await expect(lines(map)).toHaveCount(8);
+    const fits = await labelFit(map);
+    // A floor, so dropping every label never passes; at 1024 the legend under the map leaves room for 3 of the 8.
+    expect(fits.length, "spokes keep their label: the check is not vacuous").toBeGreaterThanOrEqual(3);
+    for (const fit of fits) {
+      expect(fit.offLine, `${fit.key}'s label centre lies on its own line`).toBeLessThanOrEqual(3);
+      expect(fit.crossedBy, `no other route crosses ${fit.key}'s label`).toEqual([]);
+    }
+  });
+}

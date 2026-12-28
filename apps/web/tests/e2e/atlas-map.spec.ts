@@ -34,6 +34,24 @@ async function open(page: Page) {
 
 const box = async (locator: Locator) => (await locator.boundingBox())!;
 
+// W5A-11 N1: a see-through control let a city name show through it in dark mode.
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`@V1-A20 the map's zoom, Fit all and Layers buttons are opaque in ${colorScheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    const map = await open(page);
+    await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(colorScheme === "dark");
+    for (const name of ["Zoom in", "Zoom out", "Fit all", "Layers"]) {
+      const alpha = await map.getByRole("button", { name, exact: true }).evaluate((el) => {
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.fillStyle = getComputedStyle(el).backgroundColor;
+        ctx.fillRect(0, 0, 1, 1);
+        return ctx.getImageData(0, 0, 1, 1).data[3];
+      });
+      expect(alpha, `${name} has an opaque background`).toBe(255);
+    }
+  });
+}
+
 test("@V1-A20 the map region is named and has zoom, Fit all and Layers controls", async ({ page }) => {
   const map = await open(page);
   for (const name of ["Zoom in", "Zoom out", "Fit all", "Layers"]) await expect(map.getByRole("button", { name, exact: true })).toBeVisible();
