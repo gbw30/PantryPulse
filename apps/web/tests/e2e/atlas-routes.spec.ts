@@ -307,11 +307,8 @@ test("@V1-A20 Site details lists the distance of every route, the ones with no r
 
 // The legend says a line with no arrow runs both ways, so its flow must not claim one direction (W5A-12 recheck).
 test("@V1-A20 with the flow on, a two-way route's dashes run both ways and a one-way route's from the supplier", async ({ page }) => {
-  await open(page, { routeList: { ...routes, routes: [route("H-1", "P-20", "41.2", 1), route("P-20", "H-1", "41.2", 1), route("H-1", "P-21", "30.5", 3)] } });
-  await page.goto("/settings");
-  await page.getByRole("region", { name: "Map" }).getByRole("checkbox", { name: "Animate all supply routes" }).check();
-  await page.goto("/overview");
-  const map = page.getByRole("region", { name: `Map of ${network.name}` });
+  await page.addInitScript(() => window.localStorage.setItem("pp-atlas-routes-animate", "1"));
+  const { map } = await open(page, { routeList: { ...routes, routes: [route("H-1", "P-20", "41.2", 1), route("P-20", "H-1", "41.2", 1), route("H-1", "P-21", "30.5", 3)] } });
   await expect(lines(map)).toHaveCount(2);
   const ends = await map.locator("svg:has(g[data-layer=routes])").evaluate((svg, flow) => {
     const text = (...p: number[]) => p.map((n) => n.toFixed(1)).join(" ");

@@ -118,12 +118,13 @@ test("@V1-A20 Site details opened while the map is still flying to a pick keeps 
     await page.clock.runFor(60);
     await expect.poll(() => transform(page), "the flight has started").not.toBe(before);
     const halfway = await transform(page);
+    await page.clock.runFor(20);
+    await expect.poll(() => transform(page), "the flight is not over").not.toBe(halfway);
     const wide = (await view(page).boundingBox())!.width;
     await details(page);
     await expect.poll(async () => (await view(page).boundingBox())!.width, "Site details narrows the map").toBeLessThan(wide - 100);
     await page.clock.runFor(500);
     await expect.poll(() => inside(page, [i - 1, i, i + 1]), `Site ${i}`).toEqual([true, true, true]);
-    expect(await transform(page), "the flight was not over").not.toBe(halfway);
     await page.getByRole("button", { name: "Close inspector" }).click();
     await page.getByRole("button", { name: "Back to list" }).click();
   }
