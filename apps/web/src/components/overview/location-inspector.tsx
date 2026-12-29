@@ -38,8 +38,8 @@ function placeLine(mode: Network["mode"], location: Location) {
 }
 
 /**
- * Every route of the location: the map leaves out a distance that has no room (W5A-12). The ways in come first, so the
- * supplying hub leads; a pair that is the same both ways is one line. A long list scrolls, so the products stay near;
+ * Every route of the location: the map leaves out a distance that has no room (W5A-12). The ways in come
+ * first; a pair that is the same both ways is one line. A long list scrolls, so the products stay near;
  * its height cuts a line in half, which shows that there is more.
  */
 function SupplyRoutes({ locationId, routes, label }: { locationId: string; routes: Route[] | null | undefined; label: (id: string) => string }) {

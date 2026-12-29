@@ -1,6 +1,6 @@
 // covers: V1-A20
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { example, mockV1, publishedRun, type Schemas } from "./v1-mocks";
+import { envelope, example, mockV1, publishedRun, type Schemas } from "./v1-mocks";
 
 // W5A-07, supply routes on the Overview map (spec §4.5): none until a site is picked, then that site's routes, static and
 // labelled; Layers → "All supply routes" draws the network, static; "Animate all supply routes" (Settings) brings back the
@@ -303,4 +303,60 @@ test("@V1-A20 Site details lists the distance of every route, the ones with no r
   await page.getByRole("button", { name: "Site details" }).click();
   const listed = page.getByRole("region", { name: "Site inspector · Star Pantry" }).getByRole("list", { name: "Supply routes" }).getByRole("listitem");
   await expect(listed).toHaveText(SPOKES.map(([id, , d]) => `To Spoke ${id} (${id}): ${Math.round(d * 69)} mi · 1 day, straight-line estimate`));
+});
+
+// The legend says a line with no arrow runs both ways, so its flow must not claim one direction (W5A-12 recheck).
+test("@V1-A20 with the flow on, a two-way route's dashes run both ways and a one-way route's from the supplier", async ({ page }) => {
+  await open(page, { routeList: { ...routes, routes: [route("H-1", "P-20", "41.2", 1), route("P-20", "H-1", "41.2", 1), route("H-1", "P-21", "30.5", 3)] } });
+  await page.goto("/settings");
+  await page.getByRole("region", { name: "Map" }).getByRole("checkbox", { name: "Animate all supply routes" }).check();
+  await page.goto("/overview");
+  const map = page.getByRole("region", { name: `Map of ${network.name}` });
+  await expect(lines(map)).toHaveCount(2);
+  const ends = await map.locator("svg:has(g[data-layer=routes])").evaluate((svg, flow) => {
+    const text = (...p: number[]) => p.map((n) => n.toFixed(1)).join(" ");
+    const line = (key: string) => { const p = svg.querySelector(`[data-route="${key}"]`)!.getAttribute("points")!.split(/[ ,]/).map(Number); return [p[0], p[1], p[4], p[5]]; };
+    const [a, b, c, d] = line("H-1→P-20");
+    return { flows: [...svg.querySelectorAll(`line.${flow}`)].map((l) => text(...["x1", "y1", "x2", "y2"].map((n) => Number(l.getAttribute(n))))).sort(),
+      expected: [text(a, b, c, d), text(c, d, a, b), text(...line("H-1→P-21"))].sort() };
+  }, FLOW);
+  expect(ends.flows).toEqual(ends.expected);
+});
+
+test("@V1-A20 Site details leaves out a disabled route, and tells loading routes from unavailable ones", async ({ page }) => {
+  let answer!: (status: number) => void;
+  const { map } = await open(page);
+  const inspector = page.getByRole("region", { name: "Site inspector · " });
+  const openDetails = async () => { await map.getByRole("button", { name: marker("P-07") }).click(); await page.getByRole("button", { name: "Site details" }).click(); };
+  await openDetails();
+  await expect(inspector.getByRole("list", { name: "Supply routes" }).getByRole("listitem")).toHaveText([/\(H-1\): 42\.3 mi · 1 day$/]); // P-07 → P-21 is disabled
+
+  const status = new Promise<number>((resolve) => { answer = resolve; });
+  await page.route(`**/networks/${network.id}/routes`, async (r) => { await r.fulfill({ status: await status, json: envelope("INTERNAL_ERROR") }); });
+  await page.reload();
+  await openDetails();
+  await expect(inspector.getByText("Loading supply routes…")).toBeVisible();
+  await expect(inspector.getByText("Supply routes unavailable.")).toHaveCount(0);
+  answer(500);
+  await expect(inspector.getByText("Supply routes unavailable.")).toBeVisible();
+  await expect(inspector.getByText("Loading supply routes…")).toHaveCount(0);
+});
+
+test("@V1-A20 a long route list in Site details scrolls from the keyboard", async ({ page }) => {
+  const back = starRoutes.routes.map((r) => ({ ...r, from_location_id: r.to_location_id, to_location_id: r.from_location_id, travel_days: 2 }));
+  const { map } = await open(page, { reducedMotion: "reduce", routeList: { ...starRoutes, routes: [...starRoutes.routes, ...back] }, places: starPlaces, ready: STAR_MARKER });
+  await map.getByRole("button", { name: STAR_MARKER }).click();
+  await page.getByRole("button", { name: "Site details" }).click();
+  const inspector = page.getByRole("region", { name: "Site inspector · Star Pantry" });
+  const items = inspector.getByRole("list", { name: "Supply routes" }).getByRole("listitem");
+  await expect(items).toHaveCount(16);
+  const scroller = inspector.getByRole("region", { name: "Supply routes, scrolls vertically" });
+  // Chromium makes a scroll area focusable by itself when it holds nothing focusable; other browsers need the tabindex.
+  await expect(scroller).toHaveAttribute("tabindex", "0");
+  await inspector.getByRole("button", { name: "Close inspector" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(scroller).toBeFocused();
+  await expect(items.last()).not.toBeInViewport();
+  await page.keyboard.press("End");
+  await expect(items.last()).toBeInViewport();
 });

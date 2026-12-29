@@ -395,9 +395,10 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
                   <polyline key={key} data-route={key} points={`${from.x},${from.y} ${mid.x},${mid.y} ${to.x},${to.y}`} markerMid={both.length > 1 ? undefined : `url(#${arrowId}-${strong ? "strong" : "muted"})`}
                     fill="none" stroke={strong ? "var(--pp-ink)" : "var(--pp-ink-muted)"} strokeWidth={strong ? 2 : 1.25} strokeLinecap="round" className={cn(flowing && "pp-supply-emphasis")} />
                 ))}
-                {flowing && drawnRoutes.map(({ key, from, to, strong }) => (
-                  <line key={key} x1={from.x} y1={from.y} x2={to.x} y2={to.y} className="pp-supply-flow" data-emphasis={strong || undefined} />
-                ))}
+                {/* A two-way line flows both ways, as the legend says. */}
+                {flowing && drawnRoutes.flatMap(({ key, both, from, to, strong }) => (both.length > 1 ? [[from, to], [to, from]] : [[from, to]]).map(([a, b], i) => (
+                  <line key={`${key} ${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="pp-supply-flow" data-emphasis={strong || undefined} />
+                )))}
                 <g fontSize="11" textAnchor="middle" dominantBaseline="central" className="tabular-nums">
                   {drawnRoutes.map(({ key, route, label: spot, strong }) => spot && (
                     <g key={key}>

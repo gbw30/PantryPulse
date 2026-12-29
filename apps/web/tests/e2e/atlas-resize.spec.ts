@@ -104,3 +104,27 @@ for (const moved of [false, true]) {
     else await expect.poll(() => transform(page)).not.toBe(before);
   });
 }
+
+// With motion on, a pick flies for 200 ms. Site details opened during the flight resizes a map that is not at its view yet.
+// The page's clock is stopped, so the flight is always caught halfway.
+test("@V1-A20 Site details opened while the map is still flying to a pick keeps the pick on the map", async ({ page }) => {
+  await page.clock.install();
+  await open(page, { width: 1280, height: 720 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  for (const i of PICKS) {
+    const before = await transform(page);
+    await pick(page, i);
+    await page.clock.runFor(60);
+    await expect.poll(() => transform(page), "the flight has started").not.toBe(before);
+    const halfway = await transform(page);
+    const wide = (await view(page).boundingBox())!.width;
+    await details(page);
+    await expect.poll(async () => (await view(page).boundingBox())!.width, "Site details narrows the map").toBeLessThan(wide - 100);
+    await page.clock.runFor(500);
+    await expect.poll(() => inside(page, [i - 1, i, i + 1]), `Site ${i}`).toEqual([true, true, true]);
+    expect(await transform(page), "the flight was not over").not.toBe(halfway);
+    await page.getByRole("button", { name: "Close inspector" }).click();
+    await page.getByRole("button", { name: "Back to list" }).click();
+  }
+});
