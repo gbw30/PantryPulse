@@ -313,6 +313,8 @@ for (const [width, height] of VIEWPORTS) {
         await page.keyboard.press("Enter");
         const panel = section.getByRole("region", { name: /^Site panel · / });
         await expect(panel.getByRole("heading", { level: 3 })).toBeFocused();
+        // At 390 the panel sits above the map: its chart must be in before positions are measured, or it moves them.
+        await expect(panel.getByRole("figure")).toBeVisible();
 
         // The panel's last control (Next site) is followed by the map's controls, which come before its markers.
         const control = (name: string) => map.getByRole("button", { name, exact: true });

@@ -106,7 +106,8 @@ test("a visitor's sign-in dialog stays open, with what was typed, while the shel
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/overview");
-  await page.getByRole("button", { name: "Presenter sign in" }).click();
+  // The header's button: the signed-out Overview offers the same sign-in in the page (W5A-03).
+  await page.getByRole("banner").getByRole("button", { name: "Presenter sign in" }).click();
   const dialog = page.getByRole("dialog", { name: "Presenter sign in" });
   await dialog.getByLabel("Username", { exact: true }).fill("presenter");
   release();
