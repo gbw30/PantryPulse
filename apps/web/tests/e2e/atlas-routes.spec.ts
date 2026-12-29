@@ -278,14 +278,14 @@ const labelFit = (map: Locator) => map.locator("svg:has(g[data-layer=cities])").
   });
 });
 
-for (const viewport of [{ width: 1024, height: 768 }, { width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+// `labels`: how many of the 8 fit at that size, so a change that drops one more label fails.
+for (const { labels, ...viewport } of [{ width: 1024, height: 768, labels: 3 }, { width: 1280, height: 720, labels: 4 }, { width: 1440, height: 900, labels: 5 }]) {
   test(`@V1-A20 in a star of eight routes each distance label sits on its own line, crossed by no other, at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     const { map } = await open(page, { reducedMotion: "reduce", routeList: starRoutes, places: starPlaces, viewport, ready: STAR_MARKER });
     await map.getByRole("button", { name: STAR_MARKER }).click();
     await expect(lines(map)).toHaveCount(8);
     const fits = await labelFit(map);
-    // A floor, so dropping every label never passes; at 1024 the legend under the map leaves room for 3 of the 8.
-    expect(fits.length, "spokes keep their label: the check is not vacuous").toBeGreaterThanOrEqual(3);
+    expect(fits.length, "spokes that keep their label").toBeGreaterThanOrEqual(labels);
     for (const fit of fits) {
       expect(fit.offLine, `${fit.key}'s label centre lies on its own line`).toBeLessThanOrEqual(3);
       expect(fit.crossedBy, `no other route crosses ${fit.key}'s label`).toEqual([]);
