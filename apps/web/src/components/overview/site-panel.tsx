@@ -73,7 +73,7 @@ export function SitePanel({ network, forecastRunId, site, row, mode, role, days,
   const current = load?.id === site.locationId ? load : null; // null: loading
   const projection = current?.status === "ready" ? current.projection : null;
   const series = row && projection ? drivingSeries(row, projection) : null;
-  const others = row && projection ? otherAtRisk(row, projection) : [];
+  const others = row && projection ? otherAtRisk(row, projection, role) : [];
   const more = row && projection ? projection.products.filter((p) => p.product_id !== row.driving_product_id).length - others.length : 0;
   const remembered = lastComparison(network.id);
   const retail = mode === "RETAIL";

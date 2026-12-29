@@ -102,11 +102,11 @@ it("an empty Pantry ranking says no location could be ranked, not that none runs
 });
 
 // W4-03 #5: the API's band() puts every score under its MEDIUM threshold into "low", 0% included.
-it("the legend shows the not-ranked square beside the bands and says an arrow marks a one-way route (W5A-11)", () => {
+it("the legend shows the not-ranked square beside the bands and says what a line with and without an arrow means (W5A-11, W5A-12)", () => {
   render(<DangerLegend mode="PANTRY" />);
   const notRanked = within(screen.getByRole("list", { name: "Danger bands" })).getByText("Not ranked").parentElement!;
   expect(notRanked.querySelector("svg[data-band-shape]")?.getAttribute("data-band-shape")).toBe("square");
-  expect(screen.getByText(/an arrow shows the direction of a one-way route/i)).toBeVisible();
+  expect(screen.getByText("On the map, an arrow shows a route's direction; a line with no arrow runs both ways.")).toBeVisible();
 });
 
 it("the low band names the API's real threshold and that it may mean nothing is short", () => {

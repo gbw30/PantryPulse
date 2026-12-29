@@ -48,10 +48,12 @@ export const dayCount = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
 /** The site's other products with a projected shortfall or expiry, or with days of no data: one line each, in that
  *  product's own unit. Days are added within one product only; nothing is added across products. A product with null
- *  days says how many ("48 each short (1 day no data)"), and one with no known day says "no data" (never "N more"). */
-export function otherAtRisk(row: DangerRow, projection: Projection): { productCode: string; line: string }[] {
+ *  days says how many ("48 each short (1 day no data)"), and one with no known day says "no data" (never "N more").
+ *  A DC sells nothing, so its all-null unmet days don't apply; they are not missing data (W5A-12). */
+export function otherAtRisk(row: DangerRow, projection: Projection, role?: Schema["LocationSummary"]["role"]): { productCode: string; line: string }[] {
   return projection.products.filter((p) => p.product_id !== row.driving_product_id).flatMap((p) => {
-    const series = [[p.unmet, "short"], [p.expiring_unsold, "expiring unsold"]] as const; // a null series doesn't apply
+    const noSales = role === "distribution_center" && p.unmet.every((v) => v === null);
+    const series = [[noSales ? null : p.unmet, "short"], [p.expiring_unsold, "expiring unsold"]] as const; // a null series doesn't apply
     const missing = p.dates.filter((_, i) => series.some(([values]) => values?.[i] === null)).length;
     const parts = series.flatMap(([values, what]) => (knownTotal(values) > 0 ? [`${formatUnits(knownTotal(values), p.unit)} ${what}`] : []));
     const line = parts.length > 0 ? `${parts.join(" · ")}${missing ? ` (${dayCount(missing)} no data)` : ""}`

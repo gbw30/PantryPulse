@@ -256,7 +256,7 @@ export function OverviewScreen({ network }: { network: Network }) {
                   routes={routes.status === "ready" ? routes.value.routes : []} showAllRoutes={allRoutes} onShowAllRoutesChange={setAllRoutes} animateRoutes={animateRoutes}
                   dimmedIds={dimmedIds} className="aspect-auto h-80 border border-border lg:h-auto lg:min-h-48 lg:flex-1" />
                 <div className="grid shrink-0 gap-1.5">
-                  <p className="text-xs text-muted-foreground">Placed from each location&apos;s coordinates on an equal-area projection, over bundled US state and county lines. A square marks a location that is not ranked. Pick a site to see its supply routes, labelled with miles (≈ for a straight-line estimate) and travel days.</p>
+                  <p className="text-xs text-muted-foreground">Placed from each location&apos;s coordinates on an equal-area projection, over bundled US state and county lines. A square marks a location that is not ranked. Pick a site to see its supply routes, with miles (≈ for a straight-line estimate) and travel days where they fit; Site details lists them all.</p>
                   {routes.status === "error" && (
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       Supply routes unavailable ({words(routes.code)}).
@@ -273,7 +273,8 @@ export function OverviewScreen({ network }: { network: Network }) {
           <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
             <LocationInspector key={inspected.location_id} network={network} forecastRunId={forecastRunId} location={inspected} onClose={closeDetails}
               drivingProductId={ranked?.rows.find((r) => r.location_id === inspected.location_id)?.driving_product_id} label={label}
-              routes={routes.status === "ready" ? routes.value.routes.filter((r) => !r.disabled && (r.from_location_id === inspected.location_id || r.to_location_id === inspected.location_id)) : null} />
+              routes={routes.status === "ready" ? routes.value.routes.filter((r) => !r.disabled && (r.from_location_id === inspected.location_id || r.to_location_id === inspected.location_id))
+                : routes.status === "error" ? null : undefined} />
           </div>
         )}
       </div>

@@ -93,7 +93,7 @@ export function DangerLegend({ mode }: { mode: "PANTRY" | "RETAIL" }) {
           <span className="text-muted-foreground">no score: a hub, no forecast yet, or not scored</span>
         </li>
       </ul>
-      <p className="text-muted-foreground">On the map, an arrow shows the direction of a one-way route.</p>
+      <p className="text-muted-foreground">On the map, an arrow shows a route&apos;s direction; a line with no arrow runs both ways.</p>
       <p className="text-muted-foreground">
         {mode === "RETAIL"
           ? "Score: the worst product's share of 7-day sales projected unmet, or of its stock projected to expire unsold, whichever is higher; the reason says which."

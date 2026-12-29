@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { geoPath } from "d3-geo";
 import { Layers, Minus, Pause, Play, Plus, Scan } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { cityLabels, loadBasemap, type Basemap, type Box } from "./basemap";
 import { clusterMarkers, type Band, type Cluster } from "./cluster";
 import { fitSites } from "./map-projection";
 import { DANGER_BANDS, DangerBandGlyph } from "./risk-legend";
-import { usePanZoom } from "./use-pan-zoom";
+import { FITTED, usePanZoom, type Transform } from "./use-pan-zoom";
 import { routeMethodLabel } from "@/components/enrichment/route-list";
 
 /** One site. `band: null` means the ranking gave it no row (not ranked); `notRankedReason` says why, when known. */
@@ -172,7 +172,7 @@ export function ClusterGlyph({ band, count }: { band: Band; count: number }) {
  * from another origin. The first view fits every placed site; a site with no coordinates is counted, never guessed.
  */
 export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, animateRoutes, onShowAllRoutesChange, label = "Site map", className, dimmedIds }: Props) {
-  const { transform: t, bind, zoomBy, panBy, fitAll, flyTo, centreOn } = usePanZoom({ minK: MIN_K, maxK: MAX_K });
+  const { transform: t, bind, zoomBy, panBy, fitAll, flyTo, centreOn, heading } = usePanZoom({ minK: MIN_K, maxK: MAX_K });
   const bindRef = bind.ref;
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [basemap, setBasemap] = useState<Basemap | "error" | null>(null);
@@ -208,7 +208,7 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
   const fit = useMemo(() => {
     if (!size || size.width === 0 || size.height === 0) return null;
     const points = (JSON.parse(placeKey) as [string, number, number][]).map(([locationId, lat, lon]) => ({ locationId, lat, lon }));
-    return fitSites(points, { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height }, PADDING_PX);
+    return { size, ...fitSites(points, { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height }, PADDING_PX) };
   }, [placeKey, size]);
 
   // The picked site's partners on its enabled routes: the map fits them with it, and they keep full strength.
@@ -218,23 +218,37 @@ export function AtlasMap({ sites, selectedId, onSelect, routes, showAllRoutes, a
 
   // Picking a site (list row, marker, Prev/Next) fits it and its route partners into the first view's padded area at up
   // to the closest zoom, or centres it when it has none (spec §4.1, §4.2, W5A-11). A site with no coordinates is not
-  // placed, so the map stays where it is (Review Focus 2). Keyed on the pick and its partners (routes can arrive after
-  // the pick), so a resize or a re-render never re-flies.
-  const flownFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!fit || !size || pickKey === flownFor.current) return;
-    flownFor.current = pickKey;
-    const ids: string[] = pickKey ? JSON.parse(pickKey) : [];
-    const site = fit.placed.find((p) => p.locationId === ids[0]);
-    if (!site) return;
-    const group = fit.placed.filter((p) => ids.includes(p.locationId) && Number.isFinite(p.x) && Number.isFinite(p.y));
-    if (group.length < 2) { centreOn(site); return; }
-    const xs = group.map((p) => p.x), ys = group.map((p) => p.y);
-    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const area = { width: Math.max(size.width - CONTROLS_PX, size.width / 2), height: size.height };
-    const k = Math.min((area.width - 2 * PADDING_PX) / Math.max(right - left, 1e-6), (area.height - 2 * PADDING_PX) / Math.max(bottom - top, 1e-6));
-    flyTo({ x: (left + right) / 2, y: (top + bottom) / 2 }, Math.min(k, MAX_K), { x: area.width / 2, y: area.height / 2 });
-  }, [pickKey, fit, size, centreOn, flyTo]);
+  // placed, so the map stays where it is (Review Focus 2). The pick is fitted again when its routes arrive or the map is
+  // resized (Site details narrows it), unless the user has moved the map since. A resize fits the sites anew, so any other
+  // view then keeps its middle and scale: the old pan and zoom would show empty paper (W5A-12).
+  const shown = useRef<{ fit: typeof fit; site: string | null; key: string | null; view: Transform | null }>({ fit: null, site: null, key: null, view: null });
+  useLayoutEffect(() => {
+    const last = shown.current;
+    if (!fit || (fit === last.fit && pickKey === last.key)) return;
+    const resized = last.fit !== null && last.fit !== fit;
+    const picked = selectedId !== last.site;
+    const now = heading();
+    const framePick = () => {
+      const ids: string[] = pickKey ? JSON.parse(pickKey) : [];
+      const site = fit.placed.find((p) => p.locationId === ids[0]);
+      if (!site) return null;
+      const group = fit.placed.filter((p) => ids.includes(p.locationId) && Number.isFinite(p.x) && Number.isFinite(p.y));
+      if (group.length < 2) return centreOn(site, resized);
+      const xs = group.map((p) => p.x), ys = group.map((p) => p.y);
+      const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const area = { width: Math.max(fit.size.width - CONTROLS_PX, fit.size.width / 2), height: fit.size.height };
+      const k = Math.min((area.width - 2 * PADDING_PX) / Math.max(right - left, 1e-6), (area.height - 2 * PADDING_PX) / Math.max(bottom - top, 1e-6));
+      return flyTo({ x: (left + right) / 2, y: (top + bottom) / 2 }, Math.min(k, MAX_K), { x: area.width / 2, y: area.height / 2 }, resized);
+    };
+    const view = picked || now === last.view ? framePick() : null;
+    if (!view && resized && now !== FITTED) {
+      const { projection, size: { width, height } } = last.fit!;
+      const middle = projection.invert?.([(width / 2 - now.x) / now.k, (height / 2 - now.y) / now.k]);
+      const p = middle && fit.projection(middle);
+      if (p) flyTo({ x: p[0], y: p[1] }, now.k * projection.scale() / fit.projection.scale(), { x: fit.size.width / 2, y: fit.size.height / 2 }, true);
+    }
+    shown.current = { fit, site: selectedId, key: pickKey, view };
+  }, [selectedId, pickKey, fit, centreOn, flyTo, heading]);
 
   // Turning "All supply routes" on shows the whole network again.
   useEffect(() => { if (showAllRoutes) fitAll(); }, [showAllRoutes, fitAll]);

@@ -90,7 +90,7 @@ From top to bottom:
    - the sales-basis label when the basis is `sales`.
 5. **See what to do →**
 6. The other at-risk products, one line each, in their own units **(lead call: kept from P2 so a second problem at the site isn't hidden)**.
-7. "N more products" collapsed. **Site details** opens today's full per-product projection table **(lead call)**.
+7. "N more products" collapsed. **Site details** opens today's full per-product projection table **(lead call)**, below a list of every supply route at the site with its direction, distance and travel days: the map leaves out a label that has no room (W5A-12). A distribution center sells nothing, so its products are listed by expiry only, never as "no data" for sales.
 8. ‹ Prev · *i of N* · Next ›.
 
 The Retail DC note ("A DC has no sales; stock it doesn't send out counts as expiring") stays on DC panels.
@@ -135,6 +135,7 @@ The Retail DC note ("A DC has no sales; stock it doesn't send out counts as expi
 - Marker shapes per band are unchanged: the high diamond, the medium triangle and the low circle. The square keeps today's meaning, **not ranked** **(lead call)**. A DC or hub that is ranked shows its band shape with a small "DC" or "Hub" text label.
 - **Clustering (lead call):** when zoomed out, markers closer than a pixel threshold merge into a numbered bubble outlined in the worst band's shape and color. It splits as you zoom in, or on click. Acceptance: at every default view, no two individual markers overlap by more than half their size.
 - Initial view: fit all placed sites with padding. A **Fit all** button returns to it.
+- When the map changes size (Site details narrows it), a picked site and its route partners are fitted again; a map the user has moved keeps its middle and scale (W5A-12).
 - The map supports drag, wheel/pinch zoom, ＋/− buttons, and keyboard pan/zoom when focused.
 
 ### 4.9 Desktop first

@@ -17,7 +17,7 @@ export type PointerAndWheelHandlers = {
   style: CSSProperties;
 };
 
-const FITTED: Transform = { x: 0, y: 0, k: 1 };
+export const FITTED: Transform = { x: 0, y: 0, k: 1 };
 const FLY_MS = 200; // ART-DIRECTION: panel and view changes run 160–220 ms.
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -32,6 +32,7 @@ export function usePanZoom({ minK, maxK }: { minK: number; maxK: number }) {
   const element = useRef<HTMLElement | null>(null);
   const pointers = useRef(new Map<number, Point>());
   const frame = useRef<number | null>(null);
+  const target = useRef(transform); // where the last flight goes
 
   const stop = useCallback(() => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -105,15 +106,18 @@ export function usePanZoom({ minK, maxK }: { minK: number; maxK: number }) {
   const zoomBy = (f: number) => { stop(); zoomAt(f, centre()); };
   const panBy = (dx: number, dy: number) => { stop(); const t = latest.current; apply({ ...t, x: t.x + dx, y: t.y + dy }); };
   const fitAll = useCallback(() => { stop(); apply(FITTED); }, [stop, apply]);
+  /** Where the view is, or is flying to. Every move makes a new object, so a caller can tell if its own view still holds. */
+  const heading = useCallback(() => (frame.current === null ? latest.current : target.current), []);
   /** Puts map point `p` at screen point `at` (default: the element's centre) at zoom `k` (default: the current zoom); one
-   *  step under reduced motion. Stable across renders. */
-  const flyTo = useCallback((p: Point, k?: number, at?: Point) => {
+   *  step under reduced motion or when `instant`. Returns the view it goes to. Stable across renders. */
+  const flyTo = useCallback((p: Point, k?: number, at?: Point, instant = false) => {
     stop();
     const from = latest.current;
     const kk = clamp(k ?? from.k, minK, maxK);
     const c = at ?? { x: (element.current?.clientWidth ?? 0) / 2, y: (element.current?.clientHeight ?? 0) / 2 };
     const to = { x: c.x - p.x * kk, y: c.y - p.y * kk, k: kk };
-    if (reducedMotion()) { apply(to); return; }
+    target.current = to;
+    if (instant || reducedMotion()) { apply(to); return to; }
     const start = performance.now();
     const step = (now: number) => {
       const t = clamp((now - start) / FLY_MS, 0, 1);
@@ -122,9 +126,10 @@ export function usePanZoom({ minK, maxK }: { minK: number; maxK: number }) {
       frame.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     frame.current = requestAnimationFrame(step);
+    return to;
   }, [stop, apply, minK, maxK]);
   /** Centres map point `p` at the current zoom, but never zoomed out past the fitted view (k = 1). */
-  const centreOn = useCallback((p: Point) => flyTo(p, Math.max(latest.current.k, FITTED.k)), [flyTo]);
+  const centreOn = useCallback((p: Point, instant = false) => flyTo(p, Math.max(latest.current.k, FITTED.k), undefined, instant), [flyTo]);
 
-  return { transform, bind, zoomBy, panBy, fitAll, flyTo, centreOn };
+  return { transform, bind, zoomBy, panBy, fitAll, flyTo, centreOn, heading };
 }

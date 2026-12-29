@@ -292,3 +292,15 @@ for (const { labels, ...viewport } of [{ width: 1024, height: 768, labels: 3 }, 
     }
   });
 }
+
+// W5A-12: at 1024 only 3 of the star's 8 distances fit on the map, so Site details names them all on screen.
+test("@V1-A20 Site details lists the distance of every route, the ones with no room for a label on the map included", async ({ page }) => {
+  const { map } = await open(page, { reducedMotion: "reduce", routeList: starRoutes, places: starPlaces, viewport: { width: 1024, height: 768 }, ready: STAR_MARKER });
+  await map.getByRole("button", { name: STAR_MARKER }).click();
+  await expect(lines(map)).toHaveCount(8);
+  expect(await map.locator("[data-route-label]").count(), "some labels don't fit").toBeLessThan(8);
+  await expect(page.getByText("Site details lists them all")).toBeVisible();
+  await page.getByRole("button", { name: "Site details" }).click();
+  const listed = page.getByRole("region", { name: "Site inspector · Star Pantry" }).getByRole("list", { name: "Supply routes" }).getByRole("listitem");
+  await expect(listed).toHaveText(SPOKES.map(([id, , d]) => `To Spoke ${id} (${id}): ${Math.round(d * 69)} mi · 1 day, straight-line estimate`));
+});

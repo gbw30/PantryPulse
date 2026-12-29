@@ -107,9 +107,16 @@ test("@V1-A13 a Retail DC panel keeps the DC note", async ({ page }) => {
   const places = structuredClone(locations);
   places.locations = places.locations.map((l) => (l.location_id === "P-12" ? { ...l, role: "distribution_center" as const } : l));
   const served = { ...ranking, mode: "RETAIL" as const, rows: ranking.rows.map((r) => (r.location_id === "P-12" ? { ...r, reason: "expiry" as const } : r)) };
-  await open(page, { served, places });
+  const none = water.dates.map(() => null), zero = water.dates.map(() => 0);
+  const center = { ...archerProjection, products: [water,
+    { ...water, product_id: "MILK-WH", unit: "each", unmet: none, expiring_unsold: [0, 596, 0, 0, 0, 0, 0] },
+    { ...water, product_id: "RICE-5", unit: "bag", unmet: none, expiring_unsold: zero }] };
+  await open(page, { served, places, projections: { ...PROJECTIONS, "P-12": center } });
   await row(page, "P-12").click();
   const panel = panelOf(page, "P-12");
+  // W5A-12: null sales at a DC don't apply, so they are never "no data"; a known zero expiry is one of the "more products".
+  await expect(panel.getByRole("list", { name: "Other products at risk" })).toHaveText(/^MILK-WH\s*596 each expiring unsold$/);
+  await expect(panel.getByRole("button", { name: "1 more product" })).toBeVisible();
   await expect(panel.getByText("55 cases of WATER-24 will expire unsold over the next 7 days, starting Nov 8.")).toBeVisible();
   await expect(panel).toContainText("A DC has no sales; stock it doesn't send out counts as expiring");
 });

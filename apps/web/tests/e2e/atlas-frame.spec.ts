@@ -111,7 +111,7 @@ test("@V1-A20 with no forecast run, Site details opens from a Not ranked site wi
   await expect(inspector.getByText(`Pantry · ${pantry.location_id} · Gainesville, FL · ${pantry.latitude}, ${pantry.longitude}`, { exact: true })).toBeVisible();
   await expect(inspector.getByText("No forecast yet", { exact: true })).toBeVisible();
   await expect(inspector.getByRole("list", { name: "Supply routes" }).getByRole("listitem"))
-    .toHaveText([`${locations.locations[0].name} (H-1) to ${pantry.name} (${pantry.location_id}): 61.8 mi · 1 day`]);
+    .toHaveText([`From ${locations.locations[0].name} (H-1): 61.8 mi · 1 day`]);
   await expect(inspector.getByRole("table")).toHaveCount(0);
   await expect(inspector.getByRole("figure")).toHaveCount(0);
   await expect(inspector.getByText("Loading the projection…")).toHaveCount(0);

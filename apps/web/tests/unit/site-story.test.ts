@@ -102,6 +102,29 @@ describe("otherAtRisk", () => {
     expect(otherAtRisk(dangerRow({}), data)).toEqual([{ productCode: "RICE-5", line: "1 day no data" }]);
   });
 
+  // W5A-12: a DC sells nothing, so the API sends its unmet days as null. That is "doesn't apply", not missing data.
+  describe("at a distribution center", () => {
+    const none = DATES.map(() => null);
+    const line = (over: Partial<Product>, role: "distribution_center" | "store" = "distribution_center") =>
+      otherAtRisk(dangerRow({ reason: "expiry" }), projection(product("YOGURT-6", "each", over)), role).map((o) => o.line);
+
+    it("a known expiry is listed with no missing days, and a known zero is not at risk", () => {
+      expect(line({ unmet: none, expiring_unsold: [0, 596, 0, 0, 0, 0, 0] })).toEqual(["596 each expiring unsold"]);
+      expect(line({ unmet: none })).toEqual([]);
+      expect(line({ unmet: none, expiring_unsold: null })).toEqual([]);
+    });
+
+    it("an expiry that is itself unknown still says no data", () => {
+      expect(line({ unmet: none, expiring_unsold: [0, 5, null, 0, 0, 0, 0] })).toEqual(["5 each expiring unsold (1 day no data)"]);
+      expect(line({ unmet: none, expiring_unsold: none })).toEqual(["no data"]);
+    });
+
+    it("a center that does have sales keeps its shortage, and a store's null sales stay unknown", () => {
+      expect(line({ unmet: [0, 4, 0, null, 0, 0, 0] })).toEqual(["4 each short (1 day no data)"]);
+      expect(line({ unmet: none }, "store")).toEqual(["no data"]);
+    });
+  });
+
   it("a product with only zero days, or no expiring series, is not at risk", () => {
     expect(otherAtRisk(dangerRow({}), projection(product("RICE-5", "bag", { expiring_unsold: null })))).toEqual([]);
   });
