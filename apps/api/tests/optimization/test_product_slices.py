@@ -123,10 +123,13 @@ def forked(monkeypatch):
 @METHODS
 def test_forked_products_give_the_serial_result(mode, method, monkeypatch):
     s = bench_scenario(16, 12, mode)
-    serial = run_method(s, method, "UNITS")
+    # The slowest product needs about half the 5 s cap on a fast machine. A solve that hits the cap
+    # stops wherever the clock caught it, so give both runs time to finish.
+    serial = run_method(s, method, "UNITS", search_seconds=100)
     monkeypatch.setattr(decompose, "MIN_PARALLEL", 1)
     assert serial.verified and serial.transfers
-    assert run_method(s, method, "UNITS") == serial
+    assert {p.native_status for p in serial.products} <= {None, "OPTIMAL"}
+    assert run_method(s, method, "UNITS", search_seconds=100) == serial
 
 
 @METHODS
