@@ -58,8 +58,8 @@ test("@V1-A13 Needs attention follows the API's rank order, with each row's band
   const sites = await open(page);
   const rows = sites.getByRole("list", { name: "Needs attention" }).getByRole("button");
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toHaveAccessibleName(`${name["P-21"]}, High danger. ICECRM · 18 each short in 7 days, from Nov 9`);
-  await expect(rows.nth(1)).toHaveAccessibleName(`${name["P-12"]}, High danger. WATER-24 · 55 cases short in 7 days, from Nov 8. Not on the map`);
+  await expect(rows.nth(0)).toHaveAccessibleName(`${name["P-21"]}, High danger. ICECRM · 18 each short over the next 7 days, from Nov 9`);
+  await expect(rows.nth(1)).toHaveAccessibleName(`${name["P-12"]}, High danger. WATER-24 · 55 cases short over the next 7 days, from Nov 8. Not on the map`);
   await expect(rows.nth(0).locator("svg[data-band-shape]")).toHaveAttribute("data-band-shape", "diamond");
 });
 
@@ -89,19 +89,24 @@ test("@V1-A13 a site without coordinates is in the list with Not on the map", as
   await expect(page.getByRole("region", { name: `Site panel · ${name["P-12"]}` })).toBeVisible();
 });
 
-test("@V1-A13 at 1280x720 each row's subtitle stays on one line in the 23rem column, the longest form included", async ({ page }) => {
+test("@V1-A13 at 1280x720 each row's subtitle takes at most two lines in the 23rem column, the longest form included, and never splits its date", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  // The longest form: an expiry row, a long product code and a four-digit quantity in a plural unit.
+  // The longest form: an expiry row, a long product code and a four-digit quantity in a plural unit. The other row just
+  // overflows one line, where a plain wrap leaves "Nov" and its day on different lines.
   const served = { ...ranking, mode: "RETAIL" as const, rows: ranking.rows.map((r) => (r.location_id === "P-21"
-    ? { ...r, reason: "expiry" as const, driving_product_id: "BEEF-GR-80", driving_units: 1200, unit: "lb" } : r)) };
+    ? { ...r, reason: "expiry" as const, driving_product_id: "BEEF-GR-80", driving_units: 1200, unit: "lb" }
+    : r.location_id === "P-12" ? { ...r, driving_product_id: "ICECRM", driving_units: 18, unit: "each" } : r)) };
   const sites = await open(page, served);
   const rows = sites.getByRole("list", { name: "Needs attention" }).getByRole("button");
-  await expect(rows.first()).toContainText("BEEF-GR-80 · 1,200 lbs expiring in 7 days, from Nov 9");
+  await expect(rows.first()).toContainText("BEEF-GR-80 · 1,200 lbs expiring over the next 7 days, from Nov 9");
   const lines = await rows.evaluateAll((buttons) => buttons.map((b) => {
     const subtitle = b.querySelector(":scope > span:last-child > span:last-child") as HTMLElement;
-    return Math.round(subtitle.getBoundingClientRect().height / parseFloat(getComputedStyle(subtitle).lineHeight));
+    const text = subtitle.firstChild!, date = document.createRange();
+    date.setStart(text, text.textContent!.search(/[A-Z][a-z]{2} \d+$/));
+    date.setEnd(text, text.textContent!.length);
+    return { lines: Math.round(subtitle.getBoundingClientRect().height / parseFloat(getComputedStyle(subtitle).lineHeight)), dateLines: date.getClientRects().length };
   }));
-  expect(lines).toEqual([1, 1]);
+  expect(lines).toEqual([{ lines: 2, dateLines: 1 }, { lines: 2, dateLines: 1 }]);
 });
 
 test("@V1-A13 every location is reachable from the list", async ({ page }) => {

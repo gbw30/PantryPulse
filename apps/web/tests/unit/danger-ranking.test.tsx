@@ -151,7 +151,7 @@ it("an expiry-driven Retail row says first expiry, never deficit, in the list an
   const ranking = retail();
   const expiry = { ...ranking.rows[0], first_deficit_date: "2026-11-08" };
   ranking.rows[0] = expiry;
-  expect(rowSubtitle(expiry, 7)).toBe("YOGURT-6 · 30 trays expiring in 7 days, from Nov 8"); // the list row
+  expect(rowSubtitle(expiry, 7)).toBe("YOGURT-6 · 30 trays expiring over the next 7 days, from Nov 8"); // the list row
   render(<DangerRanking ranking={ranking} />);
   const table = screen.getByRole("table", { name: /Danger ranking/ });
   expect(table).not.toHaveTextContent(/deficit/i);

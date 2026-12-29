@@ -14,13 +14,13 @@ const GROUP: Record<DangerRow["band"], SiteGroup> = { high: "attention", medium:
 const NO_FORECAST = "No forecast yet";
 const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-/** "ICECRM · 18 each short in 7 days, from Nov 15": the driving product, its total over the projection's `days` in its
+/** "ICECRM · 18 each short over the next 7 days, from Nov 15": the driving product, its total over the projection's `days` in its
  *  own unit, and the first day. `days` is the projection's day count; null while unknown, which says "in total". */
 export function rowSubtitle(row: DangerRow, days: number | null): string {
   // A null first day means nothing runs short in the ranking's horizon; never shown as 0 (Review Focus 3).
   if (!row.first_deficit_date) return `${row.driving_product_id} · no shortfall ${days ? `in the next ${dayCount(days)}` : "in this projection"}`;
   const what = row.reason === "expiry" ? "expiring" : "short";
-  return `${row.driving_product_id} · ${formatUnits(row.driving_units, row.unit)} ${what} ${days ? `in ${dayCount(days)}` : "in total"}, from ${shortDate(row.first_deficit_date)}`;
+  return `${row.driving_product_id} · ${formatUnits(row.driving_units, row.unit)} ${what} ${days ? `over the next ${dayCount(days)}` : "in total"}, from ${shortDate(row.first_deficit_date)}`;
 }
 
 /** The list's horizon line: "Next 7 days" from the projection's day count, or no number while it loads. */

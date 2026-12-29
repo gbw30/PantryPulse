@@ -95,9 +95,10 @@ From top to bottom:
 
 The Retail DC note ("A DC has no sales; stock it doesn't send out counts as expiring") stays on DC panels.
 
-### 4.4 List rows: name + one-line subtitle (L2), sorted by danger score
+### 4.4 List rows: name + a subtitle of at most two lines (L2), sorted by danger score
 - **Row line 1:** the band shape and site name.
 - **Row line 2:** "<driving product> · <qty> <unit> <short|expiring> <from|by> <date>". Example: "ICECRM · 18 each short from Nov 15".
+  - **Changed 2026-12-28 (Gabriel):** the row names the period, "ICECRM · 18 each short over the next 7 days, from Nov 15", and may take two lines. The quantity is the total for the period, and "in 7 days" could be read as a week from now.
 - The score itself isn't printed on the row; it's shown in the site panel **(lead call)**.
 - **Groups:**
   - **Needs attention** = band high, open by default.

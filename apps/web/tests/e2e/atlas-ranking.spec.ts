@@ -165,7 +165,7 @@ for (const [width, height, mode] of [[1440, 900, "PANTRY"], [1280, 720, "PANTRY"
     const items = page.getByRole("list", { name: "Needs attention" }).getByRole("listitem");
     await expect(items).toHaveCount(3);
     // The list row is one line (L2); the DC note stays in the table view (danger-ranking.test.tsx).
-    if (mode === "RETAIL") await expect(items.first()).toContainText("WATER-24 · 55 cases expiring in 7 days, from Nov 8");
+    if (mode === "RETAIL") await expect(items.first()).toContainText("WATER-24 · 55 cases expiring over the next 7 days, from Nov 8");
     await page.evaluate(() => window.scrollTo(0, 0));
     // At least 24 px under #3, so a small change in copy or data doesn't push it out of the first view.
     for (const i of [0, 1, 2]) {

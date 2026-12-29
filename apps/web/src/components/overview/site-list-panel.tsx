@@ -152,7 +152,7 @@ function SiteRowButton({ row, selected, disabled, onSelect }: { row: SiteRow; se
           <span className="font-serif text-base font-medium">{row.name}</span>
           {!row.onMap && <span className="text-xs text-muted-foreground">Not on the map</span>}
         </span>
-        <span className="text-[13px] text-muted-foreground">{row.subtitle}</span>
+        <span className="text-[13px] text-balance text-muted-foreground">{row.subtitle}</span>
       </span>
     </button>
   );
