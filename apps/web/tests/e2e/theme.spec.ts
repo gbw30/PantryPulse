@@ -118,14 +118,19 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
     await page.goto("/overview");
     await expect(page.locator("html")).toHaveClass(DARK);
-    const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-    const row = section.getByRole("button", { name: `${P12.name} (P-12)`, exact: true });
+    const section = page.getByRole("region", { name: `Overview · ${network.name}` });
+    const row = section.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${P12.name},`) });
     await expect(row).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`overview-dark-${width}.png`), fullPage: true });
     await expectNoSeriousA11yViolations(page, testInfo, `overview dark ${width}x${height} ranking`);
 
     await row.focus();
     await page.keyboard.press("Enter");
+    // W5A-06: the site panel, then its Site details (the per-product inspector).
+    const panel = page.getByRole("region", { name: `Site panel · ${P12.name}` });
+    await expect(panel.getByRole("figure")).toBeVisible();
+    await expectNoSeriousA11yViolations(page, testInfo, `overview dark ${width}x${height} site panel`);
+    await panel.getByRole("button", { name: "Site details" }).click();
     const inspector = page.getByRole("region", { name: `Site inspector · ${P12.name}` });
     await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`overview-dark-${width}-inspector.png`), fullPage: true });

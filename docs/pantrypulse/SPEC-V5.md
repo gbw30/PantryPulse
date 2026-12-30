@@ -708,7 +708,7 @@ Use at least six beneficiaries and both products. The old North/Central/South 40
 | Area | Current project choice |
 |---|---|
 | Toolchain | Node 24.16.0, npm 11.13.0, uv 0.11.15, uv-managed Python 3.12.13 |
-| Web | Next.js 16.4.3, React/React DOM 19.3.0, TypeScript, Tailwind v4 |
+| Web | Next.js 16.4.6 (patch bump for GHSA-mfr8-8qww-v76h, 2026-11-16), React/React DOM 19.3.0, TypeScript, Tailwind v4 |
 | UI additions | Recharts 3.10.1, Motion 14.6.0, tw-animate-css 1.4.0, shadcn CLI 4.22.1 |
 | Backend | FastAPI/Pydantic, SQLAlchemy/Alembic, psycopg, OR-Tools; exact resolution in `apps/api/uv.lock` |
 | Optional forecast dependency | `chronos-forecasting` 2.3.2 and ML stack locked in the forecast extra; excluded from default API image |

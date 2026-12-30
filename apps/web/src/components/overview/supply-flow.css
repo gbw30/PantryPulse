@@ -1,7 +1,8 @@
 /*
- * Supply-link flow (PP-52 decision 4: an explicit user override of ART-DIRECTION's perpetual-motion ban).
- * Dashes travel from the hub to each pantry along its supply link, always on, as in the design lab's
- * .lab-edge-flow. Every link uses the same dash pattern and speed, so the flow never encodes a quantity;
+ * Supply-link flow (PP-52 decision 4: an explicit user override of ART-DIRECTION's perpetual-motion ban), opt-in since
+ * W5A-07 (Settings → Map → "Animate all supply routes"; spec §4.5). Dashes travel from the supplying site to the receiving
+ * one along each route, as in the design lab's .lab-edge-flow. The map renders the flow only while the setting is on and
+ * its "Pause link animation" control is off. Every link uses the same dash pattern and speed, so the flow never encodes a quantity;
  * the selected site's link only flows brighter and faster. Colours are tokens, so both themes work.
  * OS reduced motion removes the dashes: the link stays a static line.
  */
@@ -57,14 +58,4 @@
   .pp-supply-emphasis {
     stroke-opacity: 1;
   }
-}
-
-/* The map's pause control (WCAG 2.2.2) shows the links static, the same as reduced motion. */
-[data-flow-paused="true"] .pp-supply-flow {
-  display: none;
-  animation: none;
-}
-
-[data-flow-paused="true"] .pp-supply-emphasis {
-  stroke-opacity: 1;
 }

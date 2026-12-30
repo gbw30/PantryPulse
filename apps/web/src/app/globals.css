@@ -150,23 +150,30 @@ body { background: var(--background); color: var(--foreground); font-family: var
 
 
 /* W5-UI03 (ART-DIRECTION "Open site detail", 160–220 ms): the site inspector lifts in where the chosen site's
-   detail appears; under reduced motion it only fades. `backwards` leaves no transform on the sticky panel after. */
+   detail appears; under reduced motion it appears at once. `backwards` leaves no transform on the sticky panel after. */
 @keyframes pp-inspector-in {
   from {
     opacity: 0;
     transform: translateY(6px);
   }
 }
-@keyframes pp-fade-in {
-  from {
-    opacity: 0;
-  }
-}
 .pp-inspector-in {
   animation: pp-inspector-in 200ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
 }
+/* W5A-06 (spec §4.2): the site panel slides in where the list was, on the same curve. */
+@keyframes pp-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+.pp-panel-in {
+  animation: pp-panel-in 200ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
+/* Panel changes are instant under reduced motion (wave-5a Motion; ART-DIRECTION "immediate"): no fade either. */
 @media (prefers-reduced-motion: reduce) {
-  .pp-inspector-in {
-    animation-name: pp-fade-in;
+  .pp-inspector-in,
+  .pp-panel-in {
+    animation: none;
   }
 }

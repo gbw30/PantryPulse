@@ -60,13 +60,17 @@ export const DANGER_BANDS: { band: DangerBand; label: string; meaning: string }[
 
 const BAND_SHAPE: Record<DangerBand, "diamond" | "triangle" | "circle"> = { high: "diamond", medium: "triangle", low: "circle" };
 
-export function DangerBandGlyph({ band, size = 14 }: { band: DangerBand; size?: number }) {
-  const shape = BAND_SHAPE[band];
+/** The band's shape, or a square for a site that is not ranked (`null`): one glyph for the list, panel, legend and map.
+ *  Every edge is an outline that keeps 3:1 on the land, page and cards, full and faded to 0.75 (WCAG 1.4.11); the amber
+ *  fill alone is 2.06:1 on light land (band-glyph-contrast.test.tsx). */
+export function DangerBandGlyph({ band, size = 14 }: { band: DangerBand | null; size?: number }) {
+  const shape = band ? BAND_SHAPE[band] : "square";
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" data-band-shape={shape} className="shrink-0">
-      {shape === "diamond" && <path d="M8 1 L15 8 L8 15 L1 8 Z" fill="var(--pp-danger)" stroke="var(--pp-surface)" strokeWidth="1" />}
-      {shape === "triangle" && <path d="M8 1.5 L15 14.5 H1 Z" fill="var(--pp-warning-fill)" stroke="var(--pp-surface)" strokeWidth="1" strokeLinejoin="round" />}
+      {shape === "diamond" && <path d="M8 1 L15 8 L8 15 L1 8 Z" fill="var(--pp-danger)" stroke="var(--pp-ink)" strokeWidth="1.5" strokeLinejoin="round" />}
+      {shape === "triangle" && <path d="M8 1.5 L15 14.5 H1 Z" fill="var(--pp-warning-fill)" stroke="var(--pp-ink)" strokeWidth="1.5" strokeLinejoin="round" />}
       {shape === "circle" && <circle cx="8" cy="8" r="5.5" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="2" />}
+      {shape === "square" && <rect x="2.5" y="2.5" width="11" height="11" fill="var(--pp-surface)" stroke="var(--pp-ink-muted)" strokeWidth="1.5" />}
     </svg>
   );
 }
@@ -83,7 +87,13 @@ export function DangerLegend({ mode }: { mode: "PANTRY" | "RETAIL" }) {
             <span className="text-muted-foreground">{mode === "RETAIL" ? b.meaning.replace("projected short", "projected short or expiring unsold") : b.meaning}</span>
           </li>
         ))}
+        <li className="flex items-center gap-1.5">
+          <DangerBandGlyph band={null} />
+          <span className="font-medium whitespace-nowrap">Not ranked</span>
+          <span className="text-muted-foreground">no score: a hub, no forecast yet, or not scored</span>
+        </li>
       </ul>
+      <p className="text-muted-foreground">On the map, an arrow shows a route&apos;s direction; a line with no arrow runs both ways.</p>
       <p className="text-muted-foreground">
         {mode === "RETAIL"
           ? "Score: the worst product's share of 7-day sales projected unmet, or of its stock projected to expire unsold, whichever is higher; the reason says which."

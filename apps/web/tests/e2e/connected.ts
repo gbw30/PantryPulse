@@ -142,9 +142,10 @@ export const FORECAST_TIMEOUT = 600_000;
  */
 export async function runForecast(page: Page, name: string) {
   await page.goto("/overview");
-  await expect(page.getByRole("region", { name: `Danger ranking · ${name}` })).toBeVisible();
-  // The Overview has one "Run forecast" (W5-UI02.5 moved it beside the page header; atlas-ranking.spec.ts pins where).
-  const section = page.getByRole("main");
+  await expect(page.getByRole("region", { name: `Overview · ${name}` })).toBeVisible();
+  // The Overview has one "Run forecast": in the context bar, or in the list column below 768 px and while the network
+  // has no forecast yet (W5A-08; atlas-frame.spec.ts pins where). So it is looked for on the whole page.
+  const section = page.locator("body");
   const button = section.getByRole("button", { name: "Run forecast" });
   await expect(button).toBeVisible();
   await expect(button).not.toHaveAttribute("aria-disabled", "true");

@@ -68,3 +68,24 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     });
   });
 }
+
+// Verifier note A (W5A-08): the drawer has its own picker, so the page's picker steps aside while the drawer is open.
+test("@V1-A20 with the drawer open on the no-network Overview there is one picker, and one set of picker ids (390x844)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockV1(page, { "GET networks": { body: { networks: [] } } });
+  await page.goto("/overview");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("region", { name: "Current network" })).toBeVisible();
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(page.getByRole("dialog").getByRole("region", { name: "Current network" })).toBeVisible();
+  // CSS selectors also count what the open drawer hides from the accessibility tree.
+  await expect(page.locator("[aria-label='Current network']")).toHaveCount(1);
+  const duplicateIds = () => page.evaluate(() => {
+    const ids = [...document.querySelectorAll("[id]")].map((el) => el.id);
+    return ids.filter((id, i) => ids.indexOf(id) !== i);
+  });
+  expect(await duplicateIds()).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(main.getByRole("region", { name: "Current network" })).toBeVisible();
+  await expect(page.locator("[aria-label='Current network']")).toHaveCount(1);
+});

@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import BinaryIO
+from typing import Any, BinaryIO, NamedTuple
 
 from app.schemas.v1_envelope import V1_ENVELOPE, Envelope
 from app.schemas.v1_imports import ErrorCode, ImportSettings, RowError, ValidationReport
@@ -39,6 +39,7 @@ FILE_ORDER: tuple[TemplateName, ...] = (
     "locations", "products", "inventory", "demand_history", "donation_history", "routes", "inbound"
 )
 HISTORY_FILES: tuple[TemplateName, ...] = ("demand_history", "donation_history")
+DEMAND_COLUMNS = tuple(column for column, _ in COLUMNS["demand_history"])
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 DIGITS = re.compile(r"\d+")
 DATE_FIX = "use YYYY-MM-DD, e.g. 2026-11-04"
@@ -87,8 +88,7 @@ class ParsedBatch:
     received_date: date | None
 
 
-@dataclass(frozen=True, slots=True)
-class HistoryRow:
+class HistoryRow(NamedTuple):  # one per row, and cheaper to build than a frozen dataclass
     """One demand_history or donation_history row; quantity None = unknown, never zero."""
 
     line: int
@@ -237,6 +237,7 @@ class Validator:
             if name not in files:
                 continue
             stream = files[name]
+            seen: set[bytes] = set()
             for cells in self._records(name, stream, quiet=True):
                 raw = cells[1].get("date", "")
                 if ISO_DATE.fullmatch(raw):
@@ -245,23 +246,43 @@ class Validator:
                     except ValueError:
                         continue
                     last = day if last is None or day > last else last
+                    seen.add(raw.encode())
+                    self._skim_dates(seen, list(cells[1]).index("date"))
             stream.seek(0)
         return None if last is None else last + timedelta(days=1)
 
+    def _skim_dates(self, seen: set[bytes], column: int) -> None:
+        """Pass over the next lines whose date was seen before: they can't move the last date.
+        Lines that csv might not split at each comma, or might stop at, go to `_records`."""
+        for item in self._source:
+            raw = item[1]
+            if (b'"' in raw or not raw.isascii() or raw.find(b"\r", 0, -2) >= 0
+                    or len(raw) > 10_000  # far below the csv module's field size limit
+                    or seen.isdisjoint(raw.split(b",", column + 1)[column:column + 1])):
+                self._held = item
+                break
+
     def _records(self, name: TemplateName, stream: BinaryIO, quiet: bool = False
                  ) -> Iterator[tuple[int, dict[str, str]]]:
-        """Yield (line, trimmed cells by column) for each data row; report file-level errors."""
+        """Yield (line, trimmed cells by column) for each data row; report file-level errors.
+        Between two rows the caller may take lines from `_source` itself (see `_skim_known`)."""
         state = {"bad_line": 0}
+        self._source = source = enumerate(stream, 1)
+        self._held: tuple[int, bytes] | None = None  # taken from `_source`, but not handled
 
         def lines() -> Iterator[str]:
-            for number, raw in enumerate(stream, 1):
+            while item := self._held or next(source, None):
+                self._held = None
+                number, raw = item
                 if number == 1 and raw.startswith(b"\xef\xbb\xbf"):
                     raw = raw[3:]
                 try:
-                    yield raw.decode("utf-8")
+                    text = raw.decode("utf-8")
                 except UnicodeDecodeError:
                     state["bad_line"] = number
                     return
+                self._at = item  # the last line csv was given
+                yield text
 
         report = (lambda *a, **k: None) if quiet else self.report
         reader = csv.reader(lines())
@@ -293,7 +314,7 @@ class Validator:
             for cells in reader:
                 if not any(cell.strip() for cell in cells):
                     continue  # blank lines, e.g. trailing ",,,," rows from a spreadsheet
-                line = reader.line_num
+                line = self._at[0]  # reader.line_num doesn't count skimmed lines
                 if len(cells) != len(head):
                     report(name, line, None, "MALFORMED",
                            f"expected {len(head)} fields, found {len(cells)}",
@@ -312,7 +333,7 @@ class Validator:
                     cells = [cell.replace("\x00", "") for cell in cells]
                 yield line, dict(zip(head, (cell.strip() for cell in cells), strict=True))
         except csv.Error as exc:
-            report(name, reader.line_num, None, "MALFORMED", f"the row can't be read: {exc}",
+            report(name, self._at[0], None, "MALFORMED", f"the row can't be read: {exc}",
                    "Check the quotes on this row; a quoted value must end with a quote")
         if state["bad_line"]:
             self._not_utf8(name, state["bad_line"], report)
@@ -468,6 +489,7 @@ class Validator:
 
     def _history(self, name: TemplateName, records) -> None:
         window = self.envelope.max_history_days
+        known: tuple[dict[bytes, Any], ...] = ({}, {}, {}, {}, {})
         for line, cells, row in self._rows(name, records):
             location_id, product_id = row.location("location_id"), row.product("product_id")
             day = row.iso_date("date", required=True)
@@ -521,6 +543,63 @@ class Validator:
                                            else total + quantity)
                 if record.donor and record.donor not in donors:
                     donors.append(record.donor)
+            if name == "demand_history" and self.on_row is None:
+                self._skim_known(known, cells, record)
+
+    def _skim_known(self, known: tuple[dict[bytes, Any], ...], cells: dict[str, str],
+                    accepted: HistoryRow) -> None:
+        """Fast path for demand_history, up to millions of rows built from few distinct cells.
+
+        Learn the raw cells of the row `_history` just accepted, then take the next lines while
+        every cell was accepted before in its column. Each rule reads one cell, except the
+        duplicate check, which is made here too. The first other line is held for `_records`,
+        so csv and the full checks still judge, and report, anything not seen before."""
+        location_id, product_id, day, quantity = (
+            accepted.location_id, accepted.product_id, accepted.day, accepted.quantity)
+        raw = self._at[1]
+        # Learn plain lines only: template column order, no quotes, padding or leading zeros.
+        # csv splits those at the commas and nowhere else, and it keeps the tables small.
+        if (tuple(cells) != DEMAND_COLUMNS or b'"' in raw
+                or location_id not in self.location_index or product_id not in self.product_index
+                or raw.removesuffix(b"\n").removesuffix(b"\r") != ",".join((
+                    location_id, product_id, str(day), "" if quantity is None else str(quantity),
+                    cells["basis"])).encode()):
+            return
+        locations, products, days, quantities, bases = known
+        cell = raw.split(b",")
+        locations[cell[0]] = (location_id,
+                              self.location_index[location_id] * len(self.product_index))
+        products[cell[1]] = product_id, self.product_index[product_id]
+        days[cell[2]] = day, self._day_lines["demand_history"][day.toordinal()]
+        quantities[cell[3]] = quantity  # None = blank = unknown
+        bases[cell[4]] = accepted.basis  # the raw cell includes the line ending
+        sink, sales = self.history_sink, self.parsed.sales_basis_series
+        taken = 0
+        for item in self._source:
+            line, raw = item
+            try:
+                c0, c1, c2, c3, c4 = raw.split(b",")
+                location_id, slot = locations[c0]
+                product_id, column = products[c1]
+                day, first_lines = days[c2]
+                quantity, basis = quantities[c3], bases[c4]
+            except (KeyError, ValueError):  # a new cell, or not five of them
+                self._held = item
+                break
+            slot += column
+            if first_lines[slot]:  # a duplicate, see _first_line
+                self._held = item
+                break
+            first_lines[slot] = line
+            taken += 1
+            if basis == "sales":
+                sales.add((location_id, product_id))
+            record = HistoryRow(line, location_id, product_id, day, quantity, basis, None)
+            if sink is not None:
+                sink("demand_history", record)
+            else:
+                self.parsed.demand_history.append(record)
+        self.rows_seen["demand_history"] += taken
 
     def _demand_history(self, records) -> None:
         self._history("demand_history", records)

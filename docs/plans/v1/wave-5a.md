@@ -51,7 +51,7 @@ The spec's §4.14 records these; they bind this plan.
 ## Lead — W5A-L01: dependencies, basemap data, art direction · S · before the lane starts
 
 - [x] **Step 1:** add `d3-geo`, `topojson-client`, `us-atlas` and their `@types` to `apps/web/package.json`; update the root lockfile. Record versions and licenses (ISC/BSD) in the status file.
-- [x] **Step 2:** add `apps/web/src/data/us-cities.json`: US places with population ≥ 100,000 from Natural Earth populated places (public domain), as `{ name, state, lat, lon, pop }[]`, with `apps/web/src/data/README.md` naming the source, date and filter. Add `scripts/data/build-us-cities.mjs`, which rebuilds it from a downloaded source file.
+- [x] **Step 2:** add `apps/web/src/data/us-cities.json`: US places whose Natural Earth `pop_max` (metro-area population) is ≥ 100,000, from Natural Earth populated places (public domain), as `{ name, state, lat, lon, pop }[]`, with `apps/web/src/data/README.md` naming the source, date and filter. Add `scripts/data/build-us-cities.mjs`, which rebuilds it from a downloaded source file.
 - [x] **Step 3:** amend `docs/pantrypulse/ART-DIRECTION.md` "Composition and identity" with spec §4.10 (paper tones, leaf-green action, tomato danger, IBM Plex Serif for titles and stories, top menu, pill buttons, ruled sections).
 - [x] **Step 4:** `npm run check` in the worktree passes; commit.
 

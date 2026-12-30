@@ -37,6 +37,53 @@ it("shows each product in its own unit, unknown days as unknown, and no totals",
   expect(region).toHaveTextContent("Forecasts are projections.");
 });
 
+// W5A-10d U2: before the first forecast run, Site details shows the place and its routes, and "No forecast yet" where
+// the projected days would go; it never asks for a projection.
+it("with no forecast run, shows the place and its routes, No forecast yet, and asks for no projection", () => {
+  const read = vi.spyOn(networkApi, "projection");
+  const route = example("RouteList").routes[0]; // HUB-N → P-12, a straight-line estimate
+  render(<LocationInspector network={network} forecastRunId={null} location={location} onClose={vi.fn()} routes={[route]} label={(id) => `Site ${id}`} />);
+  const region = screen.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
+  expect(within(region).getByText("Pantry · P-12 · Gainesville, FL · no coordinates, so not on the map")).toBeVisible();
+  expect(within(region).getByText("No forecast yet", { exact: true })).toBeVisible();
+  expect(within(within(region).getByRole("list", { name: "Supply routes" })).getByRole("listitem")).toHaveTextContent("From Site HUB-N: 42 mi · 1 day, straight-line estimate");
+  expect(within(region).queryByRole("table")).toBeNull();
+  expect(within(region).queryByText("Loading the projection…")).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
+
+// W5A-12: the map drops a distance that doesn't fit, so Site details names every route, with a forecast too.
+it("with a forecast run, lists every route above the products: the supplying ones first, its direction, distance and days", async () => {
+  vi.spyOn(networkApi, "projection").mockResolvedValue(projection);
+  const [r] = example("RouteList").routes;
+  const route = (from: string, to: string, road_miles: string, travel_days: number) =>
+    ({ ...r, from_location_id: from, to_location_id: to, road_miles, travel_days, method: "google_road" as const });
+  render(<LocationInspector network={network} forecastRunId={projection.forecast_run_id} location={location} onClose={vi.fn()} label={(id) => `Site ${id}`} routes={[
+    route("P-12", "P-20", "12", 1), route("P-20", "P-12", "12", 1), // the same both ways: one line
+    route("P-12", "P-21", "30.5", 1), route("P-21", "P-12", "31.2", 3), // not the same: one line each
+    route("HUB-N", "P-12", "42", 1),
+  ]} />);
+  const region = screen.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
+  const table = await within(region).findByRole("table", { name: "WATER-24 in cases" });
+  const list = within(region).getByRole("list", { name: "Supply routes" });
+  expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "From Site P-21: 31.2 mi · 3 days", "From Site HUB-N: 42.0 mi · 1 day",
+    "To and from Site P-20: 12.0 mi · 1 day", "To Site P-21: 30.5 mi · 1 day",
+  ]);
+  expect(list.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("says which it is when there are no routes to list: loading, unavailable, or none", () => {
+  vi.spyOn(networkApi, "projection").mockResolvedValue(projection);
+  const props = { network, forecastRunId: projection.forecast_run_id, location, onClose: vi.fn() };
+  const { rerender } = render(<LocationInspector {...props} />);
+  expect(screen.getByText("Loading supply routes…")).toBeVisible();
+  rerender(<LocationInspector {...props} routes={null} />);
+  expect(screen.getByText("Supply routes unavailable.")).toBeVisible();
+  rerender(<LocationInspector {...props} routes={[]} />);
+  expect(screen.getByText("No supply route reaches this location.")).toBeVisible();
+});
+
 it("a projection the server can't give yet says so, with a retry, and close hands focus back", async () => {
   vi.spyOn(networkApi, "projection").mockRejectedValueOnce(new ApiError("NOT_IMPLEMENTED", 501)).mockResolvedValueOnce(projection);
   const onClose = vi.fn();

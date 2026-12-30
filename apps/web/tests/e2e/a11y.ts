@@ -26,7 +26,13 @@ export async function expectNoSeriousA11yViolations(page: Page, testInfo: TestIn
       .map((animation) => animation.finished.catch(() => undefined))),
     new Promise((resolve) => setTimeout(resolve, 1000)),
   ]));
-  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  // Only violations are read, and by default axe also serializes every passing node and merges the result in a second
+  // page (400 ms a scan, now 160 ms). Its one-page mode skips cross-origin frames, so a page with frames keeps the default.
+  const scan = (onePage: boolean) => new AxeBuilder({ page }).options({ resultTypes: ["violations"] }).withTags(TAGS)
+    .setLegacyMode(onePage).analyze();
+  const onePage = page.frames().length === 1;
+  let results = await scan(onePage);
+  if (onePage && page.frames().length > 1) results = await scan(false); // a frame appeared during the scan
   const blocking = results.violations.filter((v) => BLOCKING.has(v.impact ?? ""));
   const advisory = results.violations.filter((v) => !BLOCKING.has(v.impact ?? ""));
   for (const v of advisory) {

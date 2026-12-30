@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page, type TestInfo } from "@playwrigh
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { moving, movingTransitions, recordMotion } from "./motion";
 import { REQUIRED, csv, failedStatus, mockImport } from "./v1-import-mocks";
-import { envelope, example, mockV1, publishedRun } from "./v1-mocks";
+import { example, mockV1, publishedRun } from "./v1-mocks";
 
 // W3-W03: the import, decisions and atlas ranking screens at three viewports. Each one is driven by the
 // keyboard only (no click, fill, check or focus() call), scanned by axe with no violation of any impact,
@@ -53,10 +53,55 @@ const saved = example("SavedComparisonV3");
 const decisionsNetwork = example("NetworkList").networks.find((n) => n.id === saved.network_id)!;
 const METHOD = "CLASSICAL_GP";
 
-// Atlas ranking: the DangerRanking example's network, locations and the P-12 projection.
+// Atlas: the DangerRanking example's network and locations, one route between the two placed sites, and the
+// LocationProjection example for any site. The atlas tests assert roles, names and focus order, not the example's
+// names, counts or ranks (W5A-09).
 const ranking = example("DangerRanking");
 const atlasNetwork = example("NetworkList").networks.find((n) => n.id === ranking.network_id)!;
-const P12 = example("LocationList").locations.find((l) => l.location_id === "P-12")!;
+const atlasLocations = example("LocationList");
+const [hubId, pantryId] = atlasLocations.locations.filter((l) => l.latitude !== null).map((l) => l.location_id);
+const atlasRoutes = { ...example("RouteList"), network_id: atlasNetwork.id,
+  routes: [{ ...example("RouteList").routes[0], from_location_id: hubId, to_location_id: pantryId }] };
+const THEMES = ["light", "dark"] as const;
+
+/** The Overview for the atlas network, under reduced motion in `theme`: its Sites list and map. */
+async function openAtlas(page: Page, theme: (typeof THEMES)[number]) {
+  await mockV1(page, {
+    "GET networks": { body: { networks: [atlasNetwork] } },
+    ...publishedRun(atlasNetwork, ranking.forecast_run_id),
+    [`GET networks/${atlasNetwork.id}/danger`]: { body: ranking },
+    [`GET networks/${atlasNetwork.id}/locations`]: { body: atlasLocations },
+    [`GET networks/${atlasNetwork.id}/routes`]: { body: atlasRoutes },
+    [`GET networks/${atlasNetwork.id}/projection`]: { body: example("LocationProjection") },
+  });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+  await page.goto("/overview");
+  // A dark run is never silently light (the theme follows prefers-color-scheme with nothing stored).
+  await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(theme === "dark");
+  const section = page.getByRole("region", { name: /^Overview · / });
+  const sites = section.getByRole("region", { name: "Sites" });
+  await expect(sites).toBeVisible();
+  const map = section.getByRole("region", { name: /^Map of / });
+  // The first row of the open group (Needs attention, ranked first).
+  const firstRow = sites.getByRole("list").first().getByRole("button").first();
+  return { section, sites, map, firstRow };
+}
+
+/**
+ * The open Select has focused its chosen option and finished placing itself: Radix re-places the list and focuses the
+ * chosen option again when its scroll buttons mount (a frame or two after opening), which would undo an earlier arrow key.
+ */
+async function openedOptions(page: Page) {
+  await expect(page.getByRole("listbox").getByRole("option", { selected: true })).toBeFocused();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(page.getByRole("listbox").getByRole("option", { selected: true })).toBeFocused();
+}
+
+/** One Tab moves focus to `target`: an order claim, unlike tabTo, which can wrap the whole document. */
+async function nextTab(page: Page, target: Locator, key: "Tab" | "Shift+Tab" = "Tab") {
+  await page.keyboard.press(key);
+  await expect(target).toBeFocused();
+}
 
 test("@V1-A20 the motion check is live: with motion allowed, it records the network switcher opening and finds layout transitions", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -169,42 +214,155 @@ for (const [width, height] of VIEWPORTS) {
       await noHorizontalScroll(page);
     });
 
-    test(`@V1-A20 atlas ranking: keyboard only, axe clean, no motion at ${width}x${height}`, async ({ page }, testInfo) => {
-      await mockV1(page, {
-        "GET networks": { body: { networks: [atlasNetwork] } },
-        ...publishedRun(atlasNetwork, ranking.forecast_run_id),
-        [`GET networks/${atlasNetwork.id}/danger`]: { body: ranking },
-        [`GET networks/${atlasNetwork.id}/locations`]: { body: example("LocationList") },
-        [`GET networks/${atlasNetwork.id}/projection`]: (call) => call.query.get("location_id") === "P-12"
-          ? { body: example("LocationProjection") } : { status: 404, body: envelope("NOT_FOUND") },
+    for (const theme of THEMES) {
+      // W5A-09: the keyboard path through the Overview is Ranking view → Sort → Search → group headers → rows → the site
+      // panel → map controls (Zoom in, Zoom out, Fit all) → Layers. The Sort select sits above the search (its visual order).
+      test(`@V1-A20 atlas list: sort, search, groups, rows, site panel, inspector and table by keyboard, axe clean, no motion at ${width}x${height} ${theme}`, async ({ page }, testInfo) => {
+        const { section, sites, firstRow } = await openAtlas(page, theme);
+        await expectAxeClean(page, testInfo, `atlas list ${width} ${theme}`);
+
+        await skipToMain(page);
+        const sort = sites.getByRole("combobox", { name: /^Sort/ });
+        await tabTo(page, sort);
+        await expect(sort).toHaveAccessibleName(/^Sort Danger$/);
+        await page.keyboard.press("Enter");
+        // The open list moves focus to the chosen option; keys pressed before that would be lost (as for a person).
+        await openedOptions(page);
+        await page.keyboard.press("ArrowDown");
+        await expect(page.getByRole("option", { name: "Soonest problem" })).toBeFocused();
+        await page.keyboard.press("ArrowDown");
+        await expect(page.getByRole("option", { name: "Name" })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("listbox")).toHaveCount(0);
+        await expect(sort).toBeFocused();
+        await expect(sort).toHaveAccessibleName(/^Sort Name$/);
+
+        const search = sites.getByRole("searchbox", { name: "Search sites or product codes" });
+        await nextTab(page, search);
+        await page.keyboard.type("e");
+        await expect(sites.getByRole("status")).toHaveText(/^\d+ of \d+ sites match$/);
+        await page.keyboard.press("ControlOrMeta+A");
+        await page.keyboard.press("Backspace");
+        await expect(search).toHaveValue("");
+        await expect(sites.getByRole("status")).toHaveText("");
+
+        // Each group header is a button in an h3 that says whether its group is open; Enter toggles it.
+        const header = sites.getByRole("heading", { level: 3 }).first().getByRole("button");
+        await nextTab(page, header);
+        const expanded = await header.getAttribute("aria-expanded");
+        expect(["true", "false"]).toContain(expanded);
+        const flipped = expanded === "true" ? "false" : "true";
+        await page.keyboard.press("Enter");
+        await expect(header).toHaveAttribute("aria-expanded", flipped);
+        await page.keyboard.press("Enter");
+        await expect(header).toHaveAttribute("aria-expanded", expanded!);
+        if (expanded === "false") {
+          await page.keyboard.press("Enter");
+          await expect(header).toHaveAttribute("aria-expanded", "true");
+        }
+        const groupRow = sites.getByRole("list").first().getByRole("button").first();
+        await nextTab(page, groupRow);
+
+        // The list is sorted by name now; back to Danger by keyboard, so the first row is the top-ranked site again.
+        await tabTo(page, sort, "Shift+Tab");
+        await page.keyboard.press("Enter");
+        await openedOptions(page);
+        await page.keyboard.press("Home");
+        await expect(page.getByRole("option", { name: "Danger" })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(sort).toHaveAccessibleName(/^Sort Danger$/);
+        await tabTo(page, firstRow);
+        const name = (await firstRow.getAttribute("aria-label"))!.split(",")[0];
+        await page.keyboard.press("Enter");
+        // W5A-06: the row opens the site panel in the list's column, with focus on its heading.
+        const panel = section.getByRole("region", { name: `Site panel · ${name}` });
+        await expect(panel.getByRole("heading", { level: 3, name })).toBeFocused();
+        await expect(panel.getByRole("figure")).toBeVisible();
+        await expectAxeClean(page, testInfo, `atlas site panel ${width} ${theme}`);
+        const details = panel.getByRole("button", { name: "Site details" });
+        await tabTo(page, details);
+        await page.keyboard.press("Enter");
+        const inspector = page.getByRole("region", { name: `Site inspector · ${name}` });
+        await expect(inspector.getByRole("heading", { name })).toBeFocused();
+        await expect(inspector.getByRole("table").first()).toBeVisible();
+        await expectAxeClean(page, testInfo, `atlas inspector ${width} ${theme}`);
+        await tabTo(page, inspector.getByRole("button", { name: "Close inspector" }));
+        await page.keyboard.press("Enter");
+        await expect(inspector).toHaveCount(0);
+        await expect(details).toBeFocused();
+        await tabTo(page, panel.getByRole("button", { name: "Back to list" }), "Shift+Tab");
+        await page.keyboard.press("Enter");
+        await expect(panel).toHaveCount(0);
+        await expect(firstRow).toBeFocused();
+
+        const table = section.getByRole("group", { name: "Ranking view" }).getByRole("button", { name: "Table", exact: true });
+        await tabTo(page, table, "Shift+Tab");
+        await page.keyboard.press("Enter");
+        await expect(table).toHaveAttribute("aria-pressed", "true");
+        await expect(table).toBeFocused();
+        await expect(section.getByRole("table", { name: /Danger ranking/ })).toBeVisible();
+        await expectAxeClean(page, testInfo, `atlas ranking table ${width} ${theme}`);
+        await expectNoMotion(page);
+        await noHorizontalScroll(page);
       });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto("/overview");
-      const section = page.getByRole("region", { name: `Danger ranking · ${atlasNetwork.name}` });
-      await expect(section.getByRole("list", { name: "Locations by danger" })).toBeVisible();
-      await expectAxeClean(page, testInfo, `atlas ranking ${width}`);
 
-      await skipToMain(page);
-      const row = section.getByRole("button", { name: `${P12.name} (P-12)`, exact: true });
-      await tabTo(page, row);
-      await page.keyboard.press("Enter");
-      const inspector = page.getByRole("region", { name: `Site inspector · ${P12.name}` });
-      await expect(inspector.getByRole("heading", { name: P12.name })).toBeFocused();
-      await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
-      await expectAxeClean(page, testInfo, `atlas inspector ${width}`);
-      await tabTo(page, inspector.getByRole("button", { name: "Close inspector" }));
-      await page.keyboard.press("Enter");
-      await expect(inspector).toHaveCount(0);
-      await expect(row).toBeFocused();
+      test(`@V1-A20 atlas map: from a site's panel to Zoom in, Zoom out, Fit all and Layers by keyboard, axe clean, no motion at ${width}x${height} ${theme}`, async ({ page }, testInfo) => {
+        const { section, map, firstRow } = await openAtlas(page, theme);
+        await skipToMain(page);
+        await tabTo(page, firstRow);
+        await page.keyboard.press("Enter");
+        const panel = section.getByRole("region", { name: /^Site panel · / });
+        await expect(panel.getByRole("heading", { level: 3 })).toBeFocused();
+        // At 390 the panel sits above the map: its chart must be in before positions are measured, or it moves them.
+        await expect(panel.getByRole("figure")).toBeVisible();
 
-      const table = section.getByRole("button", { name: "Table" });
-      await tabTo(page, table, "Shift+Tab");
-      await page.keyboard.press("Enter");
-      await expect(table).toHaveAttribute("aria-pressed", "true");
-      await expect(section.getByRole("table", { name: /Danger ranking/ })).toBeVisible();
-      await expectAxeClean(page, testInfo, `atlas ranking table ${width}`);
-      await expectNoMotion(page);
-      await noHorizontalScroll(page);
-    });
+        // The panel's last control (Next site) is followed by the map's controls, which come before its markers.
+        const control = (name: string) => map.getByRole("button", { name, exact: true });
+        await tabTo(page, panel.getByRole("button", { name: "Next site" }));
+        await nextTab(page, control("Zoom in"));
+        await expect(panel).toBeVisible();
+        const markers = map.getByRole("group", { name: /^Map view/ }).getByRole("button");
+        expect(await markers.count(), "at least two placed sites to measure the zoom by").toBeGreaterThanOrEqual(2);
+        const spread = async () => {
+          const [a, b] = [(await markers.nth(0).boundingBox())!, (await markers.nth(1).boundingBox())!];
+          return Math.hypot(a.x - b.x, a.y - b.y);
+        };
+        const fitted = await spread();
+        await expect(control("Zoom in")).toBeFocused();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Enter");
+        await expect.poll(spread).toBeGreaterThan(fitted * 1.5);
+        const zoomed = await spread();
+        await nextTab(page, control("Zoom out"));
+        await page.keyboard.press("Enter");
+        await expect.poll(spread).toBeLessThan(zoomed * 0.9);
+        await nextTab(page, control("Fit all"));
+        await page.keyboard.press("Enter");
+        await expect.poll(async () => Math.abs((await spread()) - fitted)).toBeLessThan(1);
+
+        const layers = control("Layers");
+        await nextTab(page, layers);
+        await expect(layers).toHaveAttribute("aria-expanded", "false");
+        await page.keyboard.press("Enter");
+        await expect(layers).toHaveAttribute("aria-expanded", "true");
+        const allRoutes = map.getByRole("group", { name: "Map layers" }).getByRole("checkbox", { name: "All supply routes" });
+        await nextTab(page, allRoutes);
+        await page.keyboard.press("Space");
+        await expect(allRoutes).toBeChecked();
+        await expect(map.locator("[data-route]").first()).toBeAttached();
+        await expect(map.getByRole("list", { name: "Supply routes on the map" }).getByRole("listitem").first()).toBeAttached();
+        await expectAxeClean(page, testInfo, `atlas layers ${width} ${theme}`);
+        // Escape closes Layers back to its button and leaves the site panel open; the next Escape closes the panel.
+        await page.keyboard.press("Escape");
+        await expect(map.getByRole("group", { name: "Map layers" })).toHaveCount(0);
+        await expect(layers).toBeFocused();
+        await expect(panel).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(panel).toHaveCount(0);
+        await expect(firstRow).toBeFocused();
+        await expectNoMotion(page);
+        await noHorizontalScroll(page);
+      });
+    }
   });
 }

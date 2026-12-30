@@ -15,9 +15,10 @@ const WAIT_MS = 15_000; // longer than the form's own 10 s login timeout
 const CLEANUP_MS = 5_000; // to empty the field after a failed wait
 
 export async function signInThroughForm(page: Page) {
-  const open = page.getByRole("button", { name: "Presenter sign in" });
-  // On a phone viewport the button is in the collapsed navigation.
-  if (!(await open.isVisible())) await page.getByRole("button", { name: "Open navigation" }).click();
+  // The signed-out Overview has a second "Presenter sign in" in the page; both open the same dialog.
+  const open = page.getByRole("button", { name: "Presenter sign in" }).filter({ visible: true }).first();
+  // On a phone viewport the top bar's button is in the collapsed navigation.
+  if (!(await open.count())) await page.getByRole("button", { name: "Open navigation" }).click();
   await open.click();
   const dialog = page.getByRole("dialog", { name: "Presenter sign in" });
   await dialog.getByLabel("Username", { exact: true }).fill(process.env.PP_E2E_USERNAME ?? "presenter");

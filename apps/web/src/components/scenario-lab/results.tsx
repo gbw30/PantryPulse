@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useReducedMotion } from "motion/react";
 import { ArrowDown, ArrowUp, Minus } from "lucide-react";
@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Methodology, Schema } from "@/lib/planning-api";
 import { cn } from "@/lib/utils";
+import { rememberComparison } from "@/lib/last-comparison";
 import { formatUnits } from "@/lib/units";
 import { MethodVerification } from "@/components/recommendations/vocabulary";
 import { transferModeLabel } from "@/lib/mode-vocabulary";
@@ -395,6 +396,9 @@ export function MethodComparisonResults({ comparison, scenario, requested }: { c
     product: (id) => scenario?.payload.products.find((p) => p.id === id) ?? { name: id, unit: "unit" },
   };
   const order = [...requested, ...result.methods.map((m) => m.method).filter((m) => !requested.includes(m))];
+  // The Overview's "See what to do" opens this comparison's first verified method (spec §4.14).
+  const opened = order.find((m) => result.methods.find((r) => r.method === m)?.verified);
+  useEffect(() => { if (opened) rememberComparison(comparison.network_id, { comparisonId: comparison.id, method: opened }); }, [comparison.network_id, comparison.id, opened]);
   const usdReason = result.methods.find((m) => m.usd_unavailable_reason)?.usd_unavailable_reason ?? null;
   return (
     <section aria-label="Comparison results" className="grid min-w-0 gap-3">

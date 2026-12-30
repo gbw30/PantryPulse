@@ -9,6 +9,15 @@ import { envelope, example, mockV1, publishedRun } from "./v1-mocks";
 const ranking = example("DangerRanking");
 const network = example("NetworkList").networks.find((n) => n.id === ranking.network_id)!;
 const names = Object.fromEntries(example("LocationList").locations.map((l) => [l.location_id, `${l.name} (${l.location_id})`]));
+const siteName = Object.fromEntries(example("LocationList").locations.map((l) => [l.location_id, l.name]));
+/** A site's row in the list view (W5A-05): a button named "<site name>, <band>. <subtitle>". */
+const siteRow = (page: Page, id: string) => page.getByRole("region", { name: "Sites" }).getByRole("button", { name: new RegExp(`^${siteName[id] ?? id},`) });
+/** W5A-06: a row or marker opens the site panel in the list's column; its "Site details" opens the per-product inspector. */
+const panelOf = (page: Page, id: string) => page.getByRole("region", { name: `Site panel · ${siteName[id]}` });
+async function openDetails(page: Page, id: string) {
+  await siteRow(page, id).click();
+  await panelOf(page, id).getByRole("button", { name: "Site details" }).click();
+}
 
 async function open(page: Page, served = ranking, extra: Parameters<typeof mockV1>[1] = {}, net = network) {
   const calls = await mockV1(page, {
@@ -30,22 +39,26 @@ async function open(page: Page, served = ranking, extra: Parameters<typeof mockV
 
 test("@V1-A13 table alternative lists the same ranking", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  const list = section.getByRole("list", { name: "Locations by danger" }).getByRole("listitem");
-  await expect(list).toHaveCount(ranking.rows.length);
-  const listed = await list.evaluateAll((items) => items.map((li) => li.getAttribute("aria-label")!.split(",")[0]));
-  await section.getByRole("button", { name: "Table" }).click();
-  await expect(section.getByRole("button", { name: "Table" })).toHaveAttribute("aria-pressed", "true");
+  const section = page.getByRole("region", { name: `Overview · ${network.name}` });
+  const sites = section.getByRole("region", { name: "Sites" });
+  const collapsed = sites.getByRole("button", { expanded: false });
+  await expect(collapsed).toHaveCount(2); // OK and Not ranked; also waits for the list to render
+  while (await collapsed.count()) await collapsed.first().click();
+  // Every location is a row; the ranked ones come first, in rank order (groups follow the bands), then Not ranked.
+  const list = sites.getByRole("listitem");
+  await expect(list).toHaveCount(example("LocationList").locations.length);
+  const listed = (await list.getByRole("button").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")!.split(",")[0]))).slice(0, ranking.rows.length);
+  expect(listed).toEqual(ranking.rows.map((r) => siteName[r.location_id]));
+  await section.getByRole("button", { name: "Table", exact: true }).click();
+  await expect(section.getByRole("button", { name: "Table", exact: true })).toHaveAttribute("aria-pressed", "true");
   const rows = section.getByRole("table", { name: /Danger ranking/ }).locator("tbody tr");
   await expect(rows).toHaveCount(ranking.rows.length);
-  expect(await rows.evaluateAll((trs) => trs.map((tr) => tr.querySelector("td")!.textContent))).toEqual(listed);
-  expect(listed).toEqual(ranking.rows.map((r) => names[r.location_id]));
+  expect(await rows.evaluateAll((trs) => trs.map((tr) => tr.querySelector("td")!.textContent))).toEqual(ranking.rows.map((r) => names[r.location_id]));
 });
 
-test("@V1-A13 selecting a row opens the site inspector", async ({ page }) => {
+test("@V1-A13 selecting a row opens the site panel, and Site details the site inspector", async ({ page }) => {
   const calls = await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  await section.getByRole("button", { name: names["P-12"], exact: true }).click();
+  await openDetails(page, "P-12");
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector.getByRole("heading", { name: "Archer Road Pantry" })).toBeFocused();
   await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
@@ -58,50 +71,69 @@ test("@V1-A13 selecting a row opens the site inspector", async ({ page }) => {
   for (const query of asked) expect(query).toEqual({ forecast_run_id: ranking.forecast_run_id, location_id: "P-12" });
   await inspector.getByRole("button", { name: "Close inspector" }).click();
   await expect(inspector).toHaveCount(0);
-  await expect(section.getByRole("button", { name: names["P-12"], exact: true })).toBeFocused();
+  await expect(panelOf(page, "P-12").getByRole("button", { name: "Site details" })).toBeFocused();
+  await panelOf(page, "P-12").getByRole("button", { name: "Back to list" }).click();
+  await expect(siteRow(page, "P-12")).toBeFocused();
 });
 
 test("@V1-A13 locations are placed by their coordinates, and one without coordinates is listed, not guessed", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  const map = section.getByRole("group", { name: `Map of ${network.name}` });
-  await expect(map.getByRole("button")).toHaveCount(2);
+  const section = page.getByRole("region", { name: `Overview · ${network.name}` });
+  const map = section.getByRole("region", { name: `Map of ${network.name}` });
+  // Every placed location is a marker named "<site>, <band>"; the map's other buttons are its controls.
+  await expect(map.getByRole("button", { name: /, (not ranked|\w+ danger)$/ })).toHaveCount(2);
   const hub = (await map.getByRole("button", { name: `${names["H-1"]}, not ranked` }).boundingBox())!;
   const east = (await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).boundingBox())!;
   expect(hub.x).toBeLessThan(east.x);
   expect(hub.y).toBeGreaterThan(east.y);
+  await expect(siteRow(page, "P-12")).toContainText("Not on the map");
+  await expect(map.getByText("1 not on the map (no coordinates)")).toBeVisible();
+  // The table view (it replaces the list and map, W5A-08) names it under the table.
+  await section.getByRole("button", { name: "Table", exact: true }).click();
   await expect(section.getByRole("list", { name: "Not on the map (no coordinates)" })).toHaveText(names["P-12"]);
-  await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).click();
+  // The table's name opens the site panel beside the map; its Site details opens the inspector, which says the same.
+  await section.getByRole("table", { name: /Danger ranking/ }).getByRole("button", { name: names["P-07"], exact: true }).click();
+  await expect(panelOf(page, "P-07").getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
+  await panelOf(page, "P-07").getByRole("button", { name: "Site details" }).click();
   const inspector = page.getByRole("region", { name: "Site inspector · Eastside Pantry" });
   await expect(inspector.getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
+  // The list view: the marker opens the site panel too.
+  await panelOf(page, "P-07").getByRole("button", { name: "Back to list" }).click();
+  await section.getByRole("button", { name: "List", exact: true }).click();
+  await map.getByRole("button", { name: `${names["P-07"]}, Low danger` }).click();
+  await expect(panelOf(page, "P-07").getByRole("alert")).toHaveText(/Projection unavailable \(not found\)\./);
 });
 
 for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
   test(`@V1-A20 axe clean at ${width}x${height}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height });
     await open(page);
-    const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-    await expect(section.getByRole("list", { name: "Locations by danger" })).toBeVisible();
+    const section = page.getByRole("region", { name: `Overview · ${network.name}` });
+    await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas ranking list ${width}`);
-    await section.getByRole("button", { name: names["P-12"], exact: true }).click();
+    await siteRow(page, "P-12").click();
+    await expect(panelOf(page, "P-12").getByRole("figure")).toBeVisible();
+    await expectNoSeriousA11yViolations(page, testInfo, `atlas site panel ${width}`);
+    await panelOf(page, "P-12").getByRole("button", { name: "Site details" }).click();
     await expect(page.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas inspector ${width}`);
-    await section.getByRole("button", { name: "Table" }).click();
+    await section.getByRole("button", { name: "Table", exact: true }).click();
     await expectNoSeriousA11yViolations(page, testInfo, `atlas ranking table ${width}`);
     // Keyboard: the view toggle is reachable and operable.
-    await section.getByRole("button", { name: "List" }).focus();
+    await section.getByRole("button", { name: "List", exact: true }).focus();
     await page.keyboard.press("Enter");
-    await expect(section.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    await expect(section.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
 
 // W5-UI02.5 (W4-03 ux-critic #5): the Overview's first view. Five ranked rows, so #3 is a real third row.
+// W5A-05: ranks #1–#3 are high, so all three are rows of the open "Needs attention" group (Watch and OK start collapsed).
 function fiveRows(mode: "PANTRY" | "RETAIL" = "PANTRY") {
   const served = example("DangerRanking");
   served.mode = mode;
-  const low = served.rows[1];
-  served.rows.push(...[3, 4, 5].map((rank) => ({ ...low, location_id: `P-9${rank}`, rank })));
+  const [high, low] = served.rows;
+  served.rows = [high, ...[2, 3].map((rank) => ({ ...high, location_id: `P-9${rank}`, rank })), { ...low, rank: 4 }, { ...low, location_id: "P-95", rank: 5 }];
   // Retail from sales history is the longest line: the reason and the sales basis (W5-UI04) on every row.
   if (mode === "RETAIL") served.rows = served.rows.map((row) => ({ ...row, basis: "sales" as const }));
   return served;
@@ -130,19 +162,21 @@ for (const [width, height, mode] of [[1440, 900, "PANTRY"], [1280, 720, "PANTRY"
     await open(page, served, presenterRun(mode), { ...network, name: SAMPLE_NAME[mode] });
     await page.getByRole("group", { name: "Presenter controls" }).getByRole("button", { name: "Run forecast" }).click();
     await expect(page.getByText("Forecast finished. The views below use the new run.")).toBeVisible();
-    const items = page.getByRole("list", { name: "Locations by danger" }).getByRole("listitem");
-    await expect(items).toHaveCount(5);
-    if (mode === "RETAIL") await expect(items.first()).toContainText("A DC has no sales");
+    const items = page.getByRole("list", { name: "Needs attention" }).getByRole("listitem");
+    await expect(items).toHaveCount(3);
+    // The list row is one line (L2); the DC note stays in the table view (danger-ranking.test.tsx).
+    if (mode === "RETAIL") await expect(items.first()).toContainText("WATER-24 · 55 cases expiring over the next 7 days, from Nov 8");
     await page.evaluate(() => window.scrollTo(0, 0));
     // At least 24 px under #3, so a small change in copy or data doesn't push it out of the first view.
     for (const i of [0, 1, 2]) {
       const box = (await items.nth(i).boundingBox())!;
       expect(box.y + box.height, `rank #${i + 1} ends 24 px inside the first view`).toBeLessThanOrEqual(height - 24);
     }
-    // The column beside the map (caption, then legend) starts at the map's top, not at its bottom.
-    const map = (await page.getByRole("group", { name: /^Map of / }).boundingBox())!;
+    // W5A-08: the map fills the screen beside the list, wholly in the first view, with its caption and legend under it.
+    const map = (await page.getByRole("region", { name: /^Map of / }).boundingBox())!;
     const caption = (await page.getByText(/^Placed from each location/).boundingBox())!;
-    expect(Math.abs(caption.y - map.y), "caption and legend top-aligned with the map").toBeLessThanOrEqual(8);
+    expect(map.y + map.height, "the whole map in the first view").toBeLessThanOrEqual(height);
+    expect(caption.y, "caption under the map").toBeGreaterThanOrEqual(map.y + map.height);
   });
 }
 
@@ -151,8 +185,8 @@ for (const [width, height, mode] of [[1440, 900, "PANTRY"], [1280, 720, "PANTRY"
 test("@V1-A20 with the inspector open at 1440x900, no legend text overflows its box", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  await section.getByRole("button", { name: names["P-12"], exact: true }).click();
+  const section = page.getByRole("region", { name: `Overview · ${network.name}` });
+  await openDetails(page, "P-12");
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector).toBeVisible();
   const legend = section.getByRole("list", { name: "Danger bands" }).locator("..");
@@ -172,17 +206,17 @@ test("@V1-A20 with the inspector open at 1440x900, no legend text overflows its 
 
 test("@V1-A20 Run forecast sits outside the ranking, labeled for presenters", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  await expect(section.getByRole("list", { name: "Locations by danger" })).toBeVisible();
+  const section = page.getByRole("region", { name: `Overview · ${network.name}` });
+  await expect(section.getByRole("region", { name: "Sites" })).toBeVisible();
   await expect(section.getByRole("button", { name: "Run forecast" })).toHaveCount(0);
-  const controls = page.getByRole("group", { name: "Presenter controls" });
-  await expect(controls).toContainText("Presenter");
+  // W5A-08: in the context bar (spec §4.6), in a group named for presenters.
+  const controls = page.getByRole("banner").getByRole("group", { name: "Presenter controls" });
   await expect(controls.getByRole("button", { name: "Run forecast" })).toBeVisible();
 });
 
 test("@V1-A20 a focused map marker shows its site name", async ({ page }) => {
   await open(page);
-  const map = page.getByRole("group", { name: `Map of ${network.name}` });
+  const map = page.getByRole("region", { name: `Map of ${network.name}` });
   const marker = map.getByRole("button", { name: `${names["P-07"]}, Low danger` });
   const name = map.getByText(names["P-07"], { exact: true });
   await expect(name).toBeHidden();
@@ -190,22 +224,24 @@ test("@V1-A20 a focused map marker shows its site name", async ({ page }) => {
   await expect(name).toBeVisible();
 });
 
-test("@V1-A20 Escape closes the live inspector and returns focus to its opener", async ({ page }) => {
+test("@V1-A20 Escape closes the live inspector, then the site panel, and returns focus to each opener", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: `Danger ranking · ${network.name}` });
-  const opener = section.getByRole("button", { name: names["P-12"], exact: true });
-  await opener.click();
+  const opener = siteRow(page, "P-12");
+  await openDetails(page, "P-12");
   const inspector = page.getByRole("region", { name: "Site inspector · Archer Road Pantry" });
   await expect(inspector.getByRole("table", { name: "WATER-24 in cases" })).toBeVisible();
   await inspector.getByRole("table", { name: "WATER-24 in cases" }).click(); // focus elsewhere in the inspector
   await page.keyboard.press("Escape");
   await expect(inspector).toHaveCount(0);
+  await expect(panelOf(page, "P-12").getByRole("button", { name: "Site details" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panelOf(page, "P-12")).toHaveCount(0);
   await expect(opener).toBeFocused();
 
-  const marker = page.getByRole("group", { name: `Map of ${network.name}` }).getByRole("button", { name: `${names["P-07"]}, Low danger` });
+  const marker = page.getByRole("region", { name: `Map of ${network.name}` }).getByRole("button", { name: `${names["P-07"]}, Low danger` });
   await marker.click();
-  await expect(page.getByRole("region", { name: "Site inspector · Eastside Pantry" })).toBeVisible();
+  await expect(panelOf(page, "P-07")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("region", { name: "Site inspector · Eastside Pantry" })).toHaveCount(0);
+  await expect(panelOf(page, "P-07")).toHaveCount(0);
   await expect(marker).toBeFocused();
 });

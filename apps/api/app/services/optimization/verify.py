@@ -1,17 +1,30 @@
 """Independent physical replay/checker. Never imports CP or objective attachments."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from fractions import Fraction
+from itertools import batched, chain
+from types import SimpleNamespace
+from typing import NamedTuple
 
 from app.schemas.or_outputs import Candidate, VerificationReport
-from app.services.optimization.candidates import prepare_problem
+from app.schemas.v1_planning import BatchV3, RouteV3, TransferV3
+from app.services.optimization.candidates import k_nearest, prepare_problem
 from app.services.optimization.canonical import operational_hash
 from app.services.optimization.metrics import evaluate
 from app.services.optimization.packing import pack
 from app.services.optimization.projection import DayV3, SublotV3, project_v3, simulate
-from app.services.optimization.v3 import HUB_ROLES, Packed, Shares, quantities_of, window_days
+from app.services.optimization.v3 import (
+    HORIZON,
+    HUB_ROLES,
+    K_NEAREST,
+    Packed,
+    Shares,
+    candidates,
+    quantities_of,
+    window_days,
+)
 from app.services.optimization.v3 import pack as pack_v3
 
 
@@ -135,11 +148,57 @@ def cost_minor(route, units: int, handling: int) -> Fraction:
     return Fraction(route.cost_per_handling_unit_usd) * 100 * units * handling
 
 
+def _pack_by_product(s, quantities) -> tuple[Packed, ...]:
+    """v3.pack(s, quantities), one product at a time on that product's own rows.
+
+    pack scans every batch and route for each product. The k-nearest rule is per receiver, so
+    the routes into the plan's receivers decide every wanted route.
+    """
+    batches, routes, wanted = defaultdict(list), defaultdict(list), defaultdict(dict)
+    for b in s.batches:
+        batches[b.product_id].append(b)
+    for r in s.routes:
+        routes[r.to_location_id].append(r)
+    for key, units in quantities.items():
+        wanted[key[0]][key] = units
+    packed, refused = [], None
+    for product_id in sorted(wanted):
+        mine = wanted[product_id]
+        into = [r for to in dict.fromkeys(k[2] for k in mine) for r in routes[to]]
+        update = {"batches": tuple(batches[product_id]), "routes": tuple(into)}
+        try:
+            packed += pack_v3(s.model_copy(update=update), mine)
+        except ValueError as exc:
+            if str(exc) != "ROUTE_NOT_ALLOWED":
+                raise
+            refused = exc  # pack reports this one only after every product was drawn
+    if refused:
+        raise refused
+    return tuple(packed)
+
+
+def _series(s, keys):
+    """The scenario with only these (location, product) series' rows."""
+
+    def mine(rows):
+        return tuple(r for r in rows if (r.location_id, r.product_id) in keys)
+
+    fields = ("batches", "demand", "inbound")
+    return s.model_copy(update={f: mine(getattr(s, f)) for f in fields})
+
+
+def _by_series(days) -> dict[tuple[str, str], tuple[DayV3, ...]]:
+    """project_v3 rows as (location, product) -> its seven days."""
+    return {(d[0].location_id, d[0].product_id): d for d in batched(days, HORIZON)}
+
+
 def verify_plan(scenario, transfers) -> PlanReport:
     """Replay a v1 plan from the raw frozen scenario only; never reads solver state.
 
     Recomputes FEFO packing, the dated projection, BD-49/BD-51 and every shared limit of the
     union plan (route per-batch, dispatch, receiving, storage, global handling, cost budget).
+    Projection is per location × product: series the plan never touches keep the rows of the
+    no-transfer projection made in this same call.
     """
     s = scenario
     violations: list[str] = []
@@ -160,7 +219,7 @@ def verify_plan(scenario, transfers) -> PlanReport:
     if violations:
         return PlanReport(False, tuple(dict.fromkeys(violations)), (), (), (), ())
     try:
-        packed = pack_v3(s, quantities_of(transfers))
+        packed = _pack_by_product(s, quantities_of(transfers))
     except ValueError as exc:
         return PlanReport(False, (str(exc),), (), (), (), ())
     by_key = {
@@ -195,26 +254,29 @@ def verify_plan(scenario, transfers) -> PlanReport:
                 left[b.id] and rank[b.id] < rank[batch_id] for b in stock
             ):
                 violations.append("PACKING_FEFO_MISMATCH")
-    plan = project_v3(s, packed)
-    base = project_v3(s)
+    senders = {(p.transfer.from_location_id, p.transfer.product_id) for p in packed}
+    touched = senders | {(p.transfer.to_location_id, p.transfer.product_id) for p in packed}
+    base = _by_series(project_v3(s).days)
+    plan = project_v3(_series(s, touched), packed)
+    changed = _by_series(plan.days)
+    union = base | changed
+    days = tuple(chain.from_iterable(union[key] for key in sorted(union)))
     window = window_days(s)
     for lot in plan.sublots:
         if sum(lot.consumed[:window]) != lot.units:
             violations.append("TRANSFER_NOT_CONSUMED_IN_WINDOW")  # BD-51 (relaxed in Retail)
     if s.mode == "PANTRY":
         horizon = {d for d in (s.first_planning_date + timedelta(days=i) for i in range(window))}
-        need = defaultdict(int)
-        for d in base.days:
-            if d.day in horizon:
-                need[d.location_id, d.product_id] += d.unmet
         incoming = defaultdict(int)
         for p in packed:
             incoming[p.transfer.to_location_id, p.transfer.product_id] += p.transfer.quantity
-        if any(units > need[key] for key, units in incoming.items()):
+        if any(
+            units > sum(d.unmet for d in base.get(key, ()) if d.day in horizon)
+            for key, units in incoming.items()
+        ):
             violations.append("BASELINE_NEED_OVERDELIVERY")
-    senders = {(p.transfer.from_location_id, p.transfer.product_id) for p in packed}
     floors = {(r.location_id, r.product_id): r.floor for r in s.reserves}
-    for d in project_v3(s, packed, include_inbound_transfers=False).days:
+    for d in project_v3(_series(s, senders), packed, include_inbound_transfers=False).days:
         key = (d.location_id, d.product_id)
         if key in senders and (d.unmet or d.on_hand < floors.get(key, 0)):
             violations.append("DONOR_PROTECTION")  # BD-49
@@ -251,25 +313,22 @@ def verify_plan(scenario, transfers) -> PlanReport:
         violations.append("GLOBAL_HANDLING_CAPACITY")
     if s.cost_budget_minor is not None and cost > s.cost_budget_minor:
         violations.append("TRANSPORT_COST_BUDGET")
+    limited = {loc for loc, c in caps.items() if c.storage is not None}
     stock, base_stock = defaultdict(int), defaultdict(int)
-    for rows, into in ((plan.days, stock), (base.days, base_stock)):
-        for d in rows:
-            into[d.location_id, d.day] += d.on_hand * products[d.product_id].handling_units_per_unit
+    for series, into in ((union, stock), (base, base_stock)):
+        for (loc, product_id), rows in series.items():
+            if loc in limited:
+                for d in rows:
+                    into[loc, d.day] += d.on_hand * products[product_id].handling_units_per_unit
     above = []
     for (loc, day), load in sorted(stock.items()):
-        limit = caps[loc].storage if loc in caps else None
-        if limit is None:
-            continue
+        limit = caps[loc].storage
         if base_stock[loc, day] > limit:
             above.append((loc, day))
         if load > max(limit, base_stock[loc, day]):
             violations.append("STORAGE_CAPACITY")
     unique = tuple(dict.fromkeys(violations))
-    return PlanReport(not unique, unique, plan.days, plan.sublots, packed, tuple(above))
-
-
-def _ends(route) -> tuple[str, str]:
-    return route.from_location_id, route.to_location_id
+    return PlanReport(not unique, unique, days, plan.sublots, packed, tuple(above))
 
 
 def only_product(s, product_id, locations=None):
@@ -368,6 +427,95 @@ def residual_shares(s, packed, plan_days, base_days):
     return rooms
 
 
+class _Lane(NamedTuple):
+    """One allowed route of one product; stands in for a packed transfer in a probe's replay."""
+
+    order: int  # position in v3.candidates' loading order
+    key: tuple[str, str, str]
+    id: str
+    product_id: str
+    from_location_id: str
+    to_location_id: str
+    arrival_date: date
+    route: RouteV3
+    batches: tuple[BatchV3, ...]
+
+
+class _ProductRows(NamedTuple):
+    product: object
+    # Route key -> _Lane, before the full candidate set's k-nearest cut: heuristics probe full
+    # candidates only, so a route outside that set never reaches a probe.
+    lanes: dict
+    fields: dict  # scenario field -> location -> this product's rows
+    floors: dict
+
+
+_probed = None  # (scenario, product id, _ProductRows): the last product probed, nothing older
+
+
+def _product_rows(s, product_id) -> _ProductRows:
+    """Raw rows of one product, indexed once for the many probes a heuristic makes on it.
+
+    Reads the frozen scenario only, never a plan or a verdict; compared by identity because
+    hashing a scenario walks every row. Only product_violations uses it: verify_plan does not.
+    """
+    global _probed
+    last = _probed  # one read, so a concurrent probe can only cost a rebuild
+    if last is None or last[0] is not s or last[1] != product_id:
+        sub = only_product(s, product_id)
+        lanes = {}
+        for i, c in enumerate(candidates(sub, product_id, k=len(s.routes))):
+            _, frm, to = c.key
+            lanes[c.key] = _Lane(i, c.key, c.id, product_id, frm, to, c.arrival, c.route, c.batches)
+        fields = {}
+        for name in ("batches", "demand", "inbound"):
+            fields[name] = defaultdict(list)
+            for row in getattr(sub, name):
+                fields[name][row.location_id].append(row)
+        floors = {r.location_id: r.floor for r in sub.reserves}
+        last = _probed = (s, product_id, _ProductRows(sub.products[0], lanes, fields, floors))
+    return last[2]
+
+
+def _draw(lanes, quantities) -> list[Packed]:
+    """v3.pack for one product's probe: same order, splits and refusals, no transfer records."""
+    if min(quantities.values()) < 0:
+        raise ValueError("NEGATIVE_QUANTITY")
+    chosen = sorted([lanes[key] for key in quantities if key in lanes])
+    if max(Counter([lane.to_location_id for lane in chosen]).values(), default=0) > K_NEAREST:
+        kept = {id(r) for r in k_nearest([lane.route for lane in chosen], K_NEAREST)}
+        chosen = [lane for lane in chosen if id(lane.route) in kept]
+    left, packed = {}, []
+    for lane in chosen:
+        need, splits = quantities[lane.key], []
+        if not need:
+            continue
+        for b in lane.batches:
+            held = left.get(b.id, b.quantity)
+            take = held if held < need else need
+            if take:
+                left[b.id] = held - take
+                need -= take
+                splits.append((b.id, take))
+        if need:
+            raise ValueError("SOURCE_OVERDRAWN")
+        if quantities[lane.key] > 100_000:  # Count's limit: the record refuses it, as in v3.pack
+            TransferV3(
+                id=lane.id,
+                product_id=lane.product_id,
+                from_location_id=lane.from_location_id,
+                to_location_id=lane.to_location_id,
+                quantity=quantities[lane.key],
+                ship_date=lane.arrival_date - timedelta(days=lane.route.travel_days),
+                arrival_date=lane.arrival_date,
+                batch_ids=tuple(b for b, _ in splits),
+            )
+        packed.append(Packed(lane, tuple(splits)))
+    if len(packed) != sum(1 for q in quantities.values() if q):
+        raise ValueError("ROUTE_NOT_ALLOWED")
+    return packed
+
+
 def product_violations(
     s, product_id, quantities, shares, baseline, *, changed_sender=None
 ) -> tuple[str, ...]:
@@ -383,32 +531,50 @@ def product_violations(
     touched = {loc for key in quantities for loc in key[1:]}
     if not touched:
         return ()
-    sub = only_product(s, product_id, touched)
-    # pack only needs the routes the plan uses; a route outside the full candidate set
-    # never reaches here because heuristics probe full candidates only
-    sub = sub.model_copy(
-        update={"routes": tuple(r for r in s.routes if (product_id, *_ends(r)) in quantities)}
-    )
-    product = sub.products[0]
+    rows = _product_rows(s, product_id)
     try:
-        packed = pack_v3(sub, quantities)
+        packed = _draw(rows.lanes, quantities)
     except ValueError as exc:
         return (str(exc),)
     violations = []
     window = window_days(s)
-    replay = None
+    replay = touched
     if changed_sender is not None:
-        replay = {changed_sender} | {k[2] for k in quantities if k[1] == changed_sender}
-    plan = project_v3(sub, packed, locations=replay)
+        replay = touched & {changed_sender, *(k[2] for k in quantities if k[1] == changed_sender)}
+    moved = [
+        p
+        for p in packed
+        if p.transfer.from_location_id in replay or p.transfer.to_location_id in replay
+    ]
+    near = replay | {p.transfer.from_location_id for p in moved}
+    sub = SimpleNamespace(
+        first_planning_date=s.first_planning_date,
+        **{
+            name: [row for loc in near for row in by_location.get(loc, ())]
+            for name, by_location in rows.fields.items()
+        },
+    )
+    plan = project_v3(sub, moved, locations=replay)
     for lot in plan.sublots:
         if sum(lot.consumed[:window]) != lot.units:
             violations.append("TRANSFER_NOT_CONSUMED_IN_WINDOW")
-    base = {(d.location_id, d.day): d for d in baseline if d.product_id == product_id}
+    limited = [
+        (d, room)
+        for d in plan.days
+        if (room := shares.storage_room.get((d.location_id, d.day))) is not None
+    ]
+    base = {}
+    if limited or s.mode == "PANTRY":  # the only two rules that read the no-transfer rows
+        base = {
+            (d.location_id, d.day): d
+            for d in baseline
+            if d.location_id in touched and d.product_id == product_id
+        }
     first = s.first_planning_date
     if s.mode == "PANTRY":
         incoming = defaultdict(int)
         for p in packed:
-            incoming[p.transfer.to_location_id] += p.transfer.quantity
+            incoming[p.transfer.to_location_id] += quantities[p.transfer.key]
         for loc, units in incoming.items():
             need = sum(
                 base[loc, first + timedelta(days=i)].unmet
@@ -417,27 +583,27 @@ def product_violations(
             )
             if units > need:
                 violations.append("BASELINE_NEED_OVERDELIVERY")
-    senders = {p.transfer.from_location_id for p in packed}
-    if replay is not None:
-        senders &= replay
-    floors = {r.location_id: r.floor for r in sub.reserves}
-    for d in project_v3(sub, packed, include_inbound_transfers=False, locations=senders).days:
-        if d.location_id in senders and (d.unmet or d.on_hand < floors.get(d.location_id, 0)):
+    senders = replay & {p.transfer.from_location_id for p in packed}
+    alone = plan  # nothing arrives at these senders, so the plan's rows are the no-inbound view
+    if any(p.transfer.to_location_id in senders for p in packed):
+        alone = project_v3(sub, moved, include_inbound_transfers=False, locations=senders)
+    for d in alone.days:
+        if d.location_id in senders and (d.unmet or d.on_hand < rows.floors.get(d.location_id, 0)):
             violations.append("DONOR_PROTECTION")
-    h = product.handling_units_per_unit
-    routes = {(r.from_location_id, r.to_location_id): r for r in s.routes}
+    h = rows.product.handling_units_per_unit
     dispatch, receiving = defaultdict(int), defaultdict(int)
     total, cost = 0, Fraction(0)
     for p in packed:
-        t = p.transfer
-        load = t.quantity * h
+        t, units = p.transfer, quantities[p.transfer.key]
+        load = units * h
         share = shares.route.get((t.from_location_id, t.to_location_id))
         if share is not None and load > share:
             violations.append("ROUTE_CAPACITY")
         dispatch[t.from_location_id] += load
         receiving[t.to_location_id, t.arrival_date] += load
         total += load
-        cost += cost_minor(routes[t.from_location_id, t.to_location_id], t.quantity, h)
+        if shares.cost_minor is not None:
+            cost += cost_minor(t.route, units, h)
 
     def over(loads, limits):
         return any(limits.get(k) is not None and load > limits[k] for k, load in loads.items())
@@ -450,9 +616,8 @@ def product_violations(
         violations.append("GLOBAL_HANDLING_CAPACITY")
     if shares.cost_minor is not None and cost > shares.cost_minor:
         violations.append("TRANSPORT_COST_BUDGET")
-    for d in plan.days:
-        room = shares.storage_room.get((d.location_id, d.day))
+    for d, room in limited:
         start = base[d.location_id, d.day].on_hand if (d.location_id, d.day) in base else 0
-        if room is not None and h * d.on_hand > h * start + room:
+        if h * d.on_hand > h * start + room:
             violations.append("STORAGE_CAPACITY")
     return tuple(dict.fromkeys(violations))

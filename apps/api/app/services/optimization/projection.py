@@ -1,7 +1,9 @@
 """OR-local network replay; no changes to the inventory service."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+
+from app.services.optimization.kernel import KernelLot, fefo, project_kernel
 
 
 def simulate(scenario, assignments=(), *, include_planned_inbound=True):
@@ -15,7 +17,6 @@ def simulate(scenario, assignments=(), *, include_planned_inbound=True):
     from app.schemas.or_outputs import (
         ProjectionDay as ORProjectionDay,
     )
-    from app.services.optimization.kernel import KernelLot, project_kernel
     from app.services.optimization.scenario import usable
 
     package = scenario.package
@@ -184,60 +185,71 @@ def project_v3(
     view (BD-49): outgoing debits stay, proposed arrivals are left out. locations limits the
     replay to those locations (each location × product series is independent once packed).
     """
-    from datetime import timedelta
-
-    from app.services.optimization.kernel import KernelLot, project_kernel
     from app.services.optimization.v3 import dates
 
     bid, iid, sid = lot_ids_v3()
     days = dates(scenario)
     points = (*days, days[-1] + timedelta(days=1))
     first = scenario.first_planning_date
-    demand = {(d.location_id, d.product_id): d.targets for d in scenario.demand}
+    demand = {
+        (d.location_id, d.product_id): d.targets
+        for d in scenario.demand
+        if locations is None or d.location_id in locations
+    }
     debit: dict[str, int] = {}
-    lots: dict[tuple[str, str], list] = {}
-    sublot_meta = {}
     for p in packed:
         for batch_id, units in p.splits:
             debit[batch_id] = debit.get(batch_id, 0) + units
-    batches = {b.id: b for b in scenario.batches}
+    # Per series: (last usable day, available, lot id, units, sublot identity or None), so that
+    # plain tuple order is FEFO order.
+    lots: dict[tuple[str, str], list] = {}
+    expiry = {}
     for b in scenario.batches:
-        units = b.quantity - debit.get(b.id, 0)
+        units, last = b.quantity, b.expiry_date or date.max
+        if b.id in debit:
+            expiry[b.id] = last
+            units -= debit[b.id]
         if units < 0:
             raise ValueError("SOURCE_OVERDRAWN")
-        lots.setdefault((b.location_id, b.product_id), []).append(
-            KernelLot(bid(b.id), units, first, b.expiry_date, False)
-        )
+        if locations is None or b.location_id in locations:
+            lot = (last, first, bid(b.id), units, None)
+            lots.setdefault((b.location_id, b.product_id), []).append(lot)
     for i in scenario.inbound:
-        lots.setdefault((i.location_id, i.product_id), []).append(
-            KernelLot(iid(i.id), i.quantity, i.arrival_date, i.expiry_date, True)
-        )
+        if locations is None or i.location_id in locations:
+            lot = (i.expiry_date or date.max, i.arrival_date, iid(i.id), i.quantity, None)
+            lots.setdefault((i.location_id, i.product_id), []).append(lot)
     if include_inbound_transfers:
         for p in packed:
             t = p.transfer
-            for batch_id, units in p.splits:
-                key = sid(t.id, batch_id)
-                sublot_meta[key] = (t.id, batch_id, t.to_location_id)
-                lots.setdefault((t.to_location_id, t.product_id), []).append(
-                    KernelLot(key, units, t.arrival_date, batches[batch_id].expiry_date, True)
-                )
+            if locations is None or t.to_location_id in locations:
+                own = lots.setdefault((t.to_location_id, t.product_id), [])
+                for batch_id, units in p.splits:
+                    key = sid(t.id, batch_id)
+                    own.append((expiry[batch_id], t.arrival_date, key, units, (t.id, batch_id)))
     rows, sublots = [], []
-    for key in sorted(set(demand) | set(lots)):
-        if locations is not None and key[0] not in locations:
-            continue
-        targets = (*demand.get(key, (0,) * len(days)), 0)
-        out, flows = project_kernel(
-            tuple(zip(points, targets, strict=True)), tuple(lots.get(key, ()))
-        )
-        for i, d in enumerate(out[:-1]):
-            expired = out[i + 1].expired + (out[0].expired if i == 0 else 0)
-            rows.append(DayV3(*key, d.day, d.demand, d.served, d.unmet, expired, d.on_hand))
-        for f in flows:
-            if f.lot.id in sublot_meta:
-                transfer, batch_id, location = sublot_meta[f.lot.id]
-                sublots.append(
-                    SublotV3(
-                        transfer, batch_id, location, f.lot.units, f.consumed[:-1], sum(f.expired)
-                    )
-                )
+    nothing = (0,) * len(days)
+    for key in sorted(demand.keys() | lots.keys()):
+        location, product = key
+        own = lots.get(key, ())
+        if len(own) > 1:
+            if len({lot[2] for lot in own}) != len(own):
+                raise ValueError("Duplicate modeled lot identity")
+            own.sort()
+        state = [
+            [units, available, last, None if sublot is None else []]
+            for last, available, _, units, sublot in own
+        ]
+        targets = demand.get(key, nothing)
+        out = fefo(tuple(zip(points, (*targets, 0), strict=True)), state)
+        written_off = out[0][2]  # stock already expired on day 1 counts on day 1
+        for i, day in enumerate(days):
+            served, unmet, _, on_hand = out[i]
+            expired = out[i + 1][2] + written_off
+            written_off = 0
+            rows.append(DayV3(location, product, day, targets[i], served, unmet, expired, on_hand))
+        for (_, _, _, units, sublot), (_, _, _, log) in zip(own, state, strict=True):
+            if sublot is not None:
+                consumed = tuple(used for used, _, _ in log[:-1])
+                lost = sum(entry[1] for entry in log)
+                sublots.append(SublotV3(*sublot, location, units, consumed, lost))
     return ProjectionV3(tuple(rows), tuple(sublots))

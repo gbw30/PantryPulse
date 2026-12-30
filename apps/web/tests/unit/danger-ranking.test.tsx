@@ -1,10 +1,12 @@
 // covers: V1-A13
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DangerRanking, DangerRankingSection } from "@/components/overview/danger-ranking";
+import { DangerRanking } from "@/components/overview/danger-ranking";
+import { OverviewScreen } from "@/components/overview/overview-screen";
 import { DangerLegend } from "@/components/overview/risk-legend";
+import { rowSubtitle } from "@/components/overview/site-rows";
 import { networkApi } from "@/lib/network-api";
 import { example } from "./contract-examples";
 
@@ -28,16 +30,17 @@ function retail() {
   return ranking;
 }
 
-const item = (locationId: string) => screen.getByRole("listitem", { name: new RegExp(`^${locationId}\\b`) });
+// W5A-05: the list view is SiteListPanel (its rows: site-rows.test.ts, atlas-list.spec.ts); DangerRanking is the table.
+const tableRows = () => within(screen.getByRole("table", { name: /Danger ranking/ })).getAllByRole("row").slice(1);
+const item = (locationId: string) => tableRows().find((tr) => within(tr).getAllByRole("cell")[0].textContent === locationId)!;
 
 it("ranked rows show driving product and its units", () => {
   render(<DangerRanking ranking={pantry} />);
-  const items = within(screen.getByRole("list", { name: "Locations by danger" })).getAllByRole("listitem");
-  expect(items.map((li) => li.getAttribute("aria-label")?.split(",")[0])).toEqual(pantry.rows.map((r) => r.location_id));
+  expect(tableRows().map((tr) => within(tr).getAllByRole("cell")[0].textContent)).toEqual(pantry.rows.map((r) => r.location_id));
   expect(item("P-12")).toHaveTextContent("WATER-24");
   expect(item("P-12")).toHaveTextContent("55 cases projected unmet");
   expect(item("P-12")).toHaveTextContent("62% of 7-day demand projected unmet");
-  expect(item("P-12")).toHaveTextContent("first deficit Nov 8");
+  expect(item("P-12")).toHaveTextContent("Nov 8");
   expect(item("P-07")).toHaveTextContent("4 bags projected unmet");
 });
 
@@ -70,7 +73,7 @@ it("retail shows the higher of unmet share and expiry share with its reason", ()
 });
 
 it("the table alternative lists the same rows in the same order", () => {
-  render(<DangerRanking ranking={pantry} view="table" />);
+  render(<DangerRanking ranking={pantry} />);
   const rows = within(screen.getByRole("table", { name: /Danger ranking/ })).getAllByRole("row").slice(1);
   expect(rows.map((r) => within(r).getAllByRole("cell")[0].textContent)).toEqual(pantry.rows.map((r) => r.location_id));
   expect(rows[0]).toHaveTextContent("High danger");
@@ -83,7 +86,7 @@ it("an empty Retail ranking says no location could be ranked, in sales and expir
   vi.spyOn(networkApi, "danger").mockResolvedValue({ ...retail(), rows: [] });
   vi.spyOn(networkApi, "locations").mockResolvedValue(example("LocationList"));
   vi.spyOn(networkApi, "forecastRuns").mockResolvedValue({ ...runs, runs: [published] });
-  render(<DangerRankingSection />);
+  render(<OverviewScreen network={retailNetwork} />);
   expect(await screen.findByText("No location could be ranked: none has forecast sales above zero for the next 7 days, and no stock expiry could be projected.")).toBeVisible();
   expect(networkApi.danger).toHaveBeenCalledWith(retailNetwork.id, pantry.forecast_run_id);
   vi.restoreAllMocks();
@@ -93,12 +96,19 @@ it("an empty Pantry ranking says no location could be ranked, not that none runs
   vi.spyOn(networkApi, "danger").mockResolvedValue({ ...pantry, rows: [] });
   vi.spyOn(networkApi, "locations").mockResolvedValue(example("LocationList"));
   vi.spyOn(networkApi, "forecastRuns").mockResolvedValue({ ...runs, runs: [published] });
-  render(<DangerRankingSection />);
+  render(<OverviewScreen network={retailNetwork} />);
   expect(await screen.findByText("No location could be ranked: none has forecast demand above zero for the next 7 days.")).toBeVisible();
   vi.restoreAllMocks();
 });
 
 // W4-03 #5: the API's band() puts every score under its MEDIUM threshold into "low", 0% included.
+it("the legend shows the not-ranked square beside the bands and says what a line with and without an arrow means (W5A-11, W5A-12)", () => {
+  render(<DangerLegend mode="PANTRY" />);
+  const notRanked = within(screen.getByRole("list", { name: "Danger bands" })).getByText("Not ranked").parentElement!;
+  expect(notRanked.querySelector("svg[data-band-shape]")?.getAttribute("data-band-shape")).toBe("square");
+  expect(screen.getByText("On the map, an arrow shows a route's direction; a line with no arrow runs both ways.")).toBeVisible();
+});
+
 it("the low band names the API's real threshold and that it may mean nothing is short", () => {
   const ranking = readFileSync(join(__dirname, "../../../api/app/services/danger/ranking.py"), "utf8");
   const match = /^MEDIUM\s*=\s*Decimal\(\s*["']([\d.]+)["']\s*\)/m.exec(ranking);
@@ -115,13 +125,14 @@ it("with no forecast yet, the presenter runs one from the ranking and the rankin
   vi.spyOn(networkApi, "job").mockResolvedValue({ job_id: published.job_id, state: "SUCCEEDED", current_attempt_id: "a", attempts: [] } as never);
   vi.spyOn(networkApi, "danger").mockResolvedValue(retail());
   vi.spyOn(networkApi, "locations").mockResolvedValue(example("LocationList"));
-  render(<DangerRankingSection />);
+  render(<OverviewScreen network={retailNetwork} />);
   expect(await screen.findByText("Run a forecast for this network to rank its locations by danger.")).toBeVisible();
   expect(networkApi.danger).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Run forecast" }));
-  expect(await screen.findByRole("list", { name: "Locations by danger" })).toBeVisible();
+  // The Sites list is there before the run too (every site not ranked), so the new run shows as its ranking request.
+  await waitFor(() => expect(networkApi.danger).toHaveBeenCalledWith(retailNetwork.id, pantry.forecast_run_id));
+  expect(await screen.findByRole("region", { name: "Sites" })).toBeVisible();
   expect(networkApi.submitForecast).toHaveBeenCalledWith(retailNetwork.id, { dataset_version_id: published.dataset_version_id });
-  expect(networkApi.danger).toHaveBeenCalledWith(retailNetwork.id, pantry.forecast_run_id);
   expect(screen.getByText("Forecast finished. The views below use the new run.")).toBeVisible();
   vi.restoreAllMocks();
 });
@@ -130,18 +141,18 @@ it("with no forecast yet, the presenter runs one from the ranking and the rankin
 it("the Retail legend explains every band as short or expiring unsold", () => {
   render(<DangerLegend mode="RETAIL" />);
   const bands = screen.getByRole("list", { name: "Danger bands" });
-  for (const li of within(bands).getAllByRole("listitem")) expect(li).toHaveTextContent(/projected short or expiring unsold/);
+  // The not-ranked square is no band: it has no score to explain.
+  const scored = within(bands).getAllByRole("listitem").filter((li) => !li.textContent?.startsWith("Not ranked"));
+  expect(scored).toHaveLength(3);
+  for (const li of scored) expect(li).toHaveTextContent(/projected short or expiring unsold/);
 });
 
 it("an expiry-driven Retail row says first expiry, never deficit, in the list and the table", () => {
   const ranking = retail();
   const expiry = { ...ranking.rows[0], first_deficit_date: "2026-11-08" };
   ranking.rows[0] = expiry;
-  const { unmount } = render(<DangerRanking ranking={ranking} />);
-  expect(item("P-12")).toHaveTextContent("first expiry Nov 8");
-  expect(item("P-12")).not.toHaveTextContent(/deficit/i);
-  unmount();
-  render(<DangerRanking ranking={ranking} view="table" />);
+  expect(rowSubtitle(expiry, 7)).toBe("YOGURT-6 · 30 trays expiring over the next 7 days, from Nov 8"); // the list row
+  render(<DangerRanking ranking={ranking} />);
   const table = screen.getByRole("table", { name: /Danger ranking/ });
   expect(table).not.toHaveTextContent(/deficit/i);
   expect(within(table).getAllByRole("row")[1]).toHaveTextContent("Nov 8");
@@ -150,13 +161,9 @@ it("an expiry-driven Retail row says first expiry, never deficit, in the list an
 it("a distribution centre's Retail row says a DC has no sales, so stock it doesn't send counts as expiring", () => {
   const note = "A DC has no sales; stock it doesn't send out counts as expiring";
   const role = (id: string) => (id === "P-12" ? "distribution_center" as const : "store" as const);
-  const { unmount } = render(<DangerRanking ranking={retail()} role={role} />);
+  render(<DangerRanking ranking={retail()} role={role} />);
   expect(item("P-12")).toHaveTextContent(note);
   expect(item("P-07")).not.toHaveTextContent(note);
-  unmount();
-  render(<DangerRanking ranking={retail()} role={role} view="table" />);
-  const rows = within(screen.getByRole("table", { name: /Danger ranking/ })).getAllByRole("row").slice(1);
-  expect(rows[0]).toHaveTextContent(note);
 });
 
 // W5-UI04 (V1-A08): a row built from sales says so; demand and unknown (null) bases say nothing.
@@ -168,18 +175,10 @@ function withBasis() {
   return ranking;
 }
 
-it("a row whose basis is sales says it undercounts demand; demand and null rows say nothing (W5-UI04)", () => {
+it("the table carries the sales basis on that row only; demand and null rows say nothing (W5-UI04)", () => {
   const ranking = withBasis();
   render(<DangerRanking ranking={ranking} />);
   expect(item(ranking.rows[0].location_id)).toHaveTextContent(SALES);
   expect(item(ranking.rows[1].location_id)).not.toHaveTextContent(/Basis:/);
   expect(screen.getAllByText(SALES, { exact: false })).toHaveLength(1);
-});
-
-it("the table view carries the same sales basis on that row only (W5-UI04)", () => {
-  const ranking = withBasis();
-  render(<DangerRanking ranking={ranking} view="table" />);
-  const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-  expect(rows[0]).toHaveTextContent(SALES);
-  expect(rows[1]).not.toHaveTextContent(/Basis:/);
 });

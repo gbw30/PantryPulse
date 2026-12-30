@@ -11,13 +11,68 @@ at the receiver for its first short day) are reported, never optimized. The unio
 per-product plans is re-checked by verify.verify_plan against the raw scenario.
 """
 
+import ctypes
+import gc
+import os
+import signal
+import sys
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
 from math import lcm
+from multiprocessing import active_children, get_context
 
 from app.services.optimization.product_model import _unit_cost, one_unit_protected
-from app.services.optimization.v3 import HUB_ROLES, Candidate, Shares, dates, window_days
+from app.services.optimization.v3 import (
+    HUB_ROLES,
+    Candidate,
+    Shares,
+    by_product,
+    dates,
+    window_days,
+)
+
+PROCESSES = 6  # the worker's CPU limit (compose.compute.yaml)
+MIN_PARALLEL = 24  # with fewer products the forks cost more than they save
+
+_work = None  # set in each forked process only: solve_each's callable (closures don't pickle)
+
+
+def solve_each(work, products, recheck=None) -> dict:
+    """{product: work(product)}, in product order. After split the products are independent, so a
+    large network runs in forked processes that read the parent's scenario in place. Every solve
+    keeps its own seed, single worker and cap, so one that finishes gives the same plan at any
+    process count. recheck(product, found) may replace a pooled result: it runs here, one product
+    at a time, once the processes are gone."""
+    products = sorted(products)
+    cpus = len(os.sched_getaffinity(0)) if sys.platform == "linux" else 1
+    size = min(PROCESSES, cpus)
+    if size < 2 or len(products) < MIN_PARALLEL:
+        return {p: work(p) for p in products}
+    try:
+        with ProcessPoolExecutor(size, get_context("fork"), _adopt, (work, os.getpid())) as pool:
+            found = dict(zip(products, pool.map(_run, products), strict=True))
+    except BaseException:
+        # A fork that fails while the pool starts leaves the earlier ones, and exit waits for them.
+        for child in active_children():
+            child.kill()
+            child.join()
+        raise
+    return {p: recheck(p, o) for p, o in found.items()} if recheck else found
+
+
+def _adopt(work, parent) -> None:
+    global _work
+    _work = work
+    gc.freeze()  # a full collection here would copy the parent's memory page by page
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG: never outlive the method
+    if os.getppid() != parent:
+        os._exit(70)
+
+
+def _run(product_id):
+    return _work(product_id)
 
 
 def floor_shares(cap: int, weights) -> dict:
@@ -146,9 +201,10 @@ def split(s, baseline, products, measure, cands: dict[str, tuple[Candidate, ...]
     handling = defaultdict(int)  # baseline stock in handling units, every product
     for d in baseline:
         handling[d.location_id, d.day] += d.on_hand * info[d.product_id].handling_units_per_unit
-    by_product = defaultdict(list)
+    rows = defaultdict(list)
     for d in baseline:
-        by_product[d.product_id].append(d)
+        rows[d.product_id].append(d)
+    subs = by_product(s, products)
     window = days[: window_days(s)]
     shares, starved = {}, set()
     for p in sorted(products):
@@ -177,13 +233,13 @@ def split(s, baseline, products, measure, cands: dict[str, tuple[Candidate, ...]
             share(s.global_handling, p),
             None if budget is None else Fraction(budget),
         )
-        senders = protected_senders(s, by_product[p], p)
+        senders = protected_senders(subs[p], rows[p], p)
         usable = [  # a protected sender to a receiver with need (the localized split's users)
             c
             for c in cands[p]
             if c.route.from_location_id in senders and local.get((p, c.route.to_location_id), 0) > 0
         ]
-        short = {(d.location_id, d.day) for d in by_product[p] if d.unmet > 0}
+        short = {(d.location_id, d.day) for d in rows[p] if d.unmet > 0}
 
         def fits(c, sh=shares[p], h=h, short=short):
             frm, to = c.route.from_location_id, c.route.to_location_id
@@ -211,7 +267,7 @@ def split(s, baseline, products, measure, cands: dict[str, tuple[Candidate, ...]
         elif fitting:
             # F2: room only on routes BD-49 forbids (the model's own check) moves nothing. If no
             # route at all can send, capacity is not the reason, so the product stays unstarved.
-            sends = one_unit_protected(s, p)
+            sends = one_unit_protected(subs[p], p)
             if not any(sends(c) for c in fitting) and any(sends(c) for c in usable):
                 starved.add(p)
     return Split(shares, frozenset(starved))

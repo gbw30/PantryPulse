@@ -30,10 +30,11 @@ export function OverviewSignedOut() {
 
 // One picker per page (W5A-03c): at 768 px and up it is the context bar's, so the page points there instead.
 export function OverviewNoNetwork() {
-  const { isMobile } = useSidebar();
+  const { isMobile, openMobile } = useSidebar();
   return (
     <OverviewState title="Choose or import a network" help={`Pick a network ${isMobile ? "below" : "in the bar above"} to see which locations are projected to run short, or import your own from the CSV templates.`}>
-      {isMobile && <div className="w-full max-w-xs md:hidden"><NetworkSwitcher /></div>}
+      {/* The open drawer has its own picker (verifier note A, W5A-08): this one steps aside so ids stay unique. */}
+      {isMobile && !openMobile && <div className="w-full max-w-xs md:hidden"><NetworkSwitcher /></div>}
       <Button asChild size="lg"><Link href="/import">Import data</Link></Button>
     </OverviewState>
   );

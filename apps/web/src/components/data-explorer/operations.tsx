@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDay, formatRange, formatUnits, STATUS_LABEL } from "./format";
-import { ExplorerTabLink } from "./header";
 import { StatusChip } from "./marks";
 import { beneficiaries, cellKey, hubs, seriesTotals, siteStatus } from "./metrics";
-import { explorerTab } from "./tabs";
+import { explorerTab, tabHref } from "./tabs";
 import type { ExplorerSnapshot, InventoryCell, LotTally, Product, Site } from "./types";
 
 function lotLine(label: string, tally: LotTally, product: Product) {
@@ -60,7 +61,8 @@ function SiteRiskCard({ snapshot, site, productId }: { snapshot: ExplorerSnapsho
         );
       })}
       <p className="text-xs text-muted-foreground">Incoming: confirmed arrivals and transfers are not in this projection.</p>
-      <ExplorerTabLink tab={explorerTab("inventory")} productId={productId} className="h-9 self-start text-xs" />
+      {/* A pill outline button: the menu-tab look (W5A-03c) no longer read as a link here. */}
+      <Link href={tabHref(explorerTab("inventory"), productId)} className={buttonVariants({ variant: "outline", size: "sm", className: "self-start text-xs" })}>{explorerTab("inventory").label}</Link>
     </article>
   );
 }
